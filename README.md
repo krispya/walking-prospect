@@ -1,6 +1,6 @@
-# Walking in the Rain
+# Walking Prospect
 
-[Take the walk](https://krispya.github.io/walking-in-the-rain/) in a browser with WebGPU, on a computer or a phone. An iPhone needs iOS 26 or later.
+This began as a copy of [Walking in the Rain](https://github.com/krispya/walking-in-the-rain), and what follows still describes that walk. It runs in a browser with WebGPU, on a computer or a phone. An iPhone needs iOS 26 or later.
 
 A child walks down a path in the rain. At first there is only white paper, their footsteps, and the shape the rain makes as it breaks on them. As they go on, the world is drawn in around them in pencil, then the color runs out over it, and last of all the child is painted too. It is a real path in Livermore, California: down out of a park, along a creek, over a footbridge, up the road and through a church parking lot with big palm trees.
 

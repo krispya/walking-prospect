@@ -1,5 +1,8 @@
-/** The name of the store. Changing it leaves everything kept under the old one behind. */
-export const STORE = 'stream-1';
+/**
+ * The name of the store. Changing it leaves everything kept under the old one behind. Walking in the Rain has one
+ * of its own: published next to each other they share an address, and each lets go of what it does not know.
+ */
+export const STORE = 'walking-prospect-1';
 
 export type Early = { answer: Promise<Response>; stop: AbortController };
 
