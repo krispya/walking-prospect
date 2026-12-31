@@ -16,7 +16,7 @@ HABITS = dict(
     blackCherry=(PARTED, 2, 0.36, 0.8, 0.2), elm=(PARTED, 4, 0.28, 1.0, 0.3), hackberry=(PARTED, 4, 0.28, 0.8, 0.12), redMaple=(PARTED, 4, 0.26, 0.95, 0.34), sugarMaple=(PARTED, 5, 0.24, 0.95, 0.38),
     beech=(LEADER, 1, 0.18, 0.8, 0.1), sycamore=(LEADER, 1, 0.3, 0.7, 0.12), ash=(LEADER, 1, 0.32, 0.92, 0.26), linden=(LEADER, 1, 0.22, 0.85, 0.18), birch=(PARTED, 3, 0.1, 1.0, 0.28),
     cottonwood=(LEADER, 1, 0.28, 0.9, 0.22), willow=(PARTED, 5, 0.1, 0.9, 0.16), locust=(PARTED, 3, 0.38, 0.7, 0.2), hornbeam=(PARTED, 3, 0.14, 0.85, 0.2), hawthorn=(PARTED, 4, 0.18, 0.65, 0.04),
-    dogwood=(PARTED, 4, 0.2, 0.7, 0.0), crabapple=(PARTED, 4, 0.2, 0.7, 0.1), spicebush=(SHRUB, 6, 0.05, 0.85, 0.15), viburnum=(SHRUB, 7, 0.04, 0.95, 0.25), jetbead=(SHRUB, 7, 0.04, 0.8, 0.08))
+    dogwood=(PARTED, 4, 0.2, 0.7, 0.0), crabapple=(PARTED, 4, 0.2, 0.7, 0.1), spicebush=(SHRUB, 6, 0.05, 0.85, 0.15), viburnum=(SHRUB, 7, 0.04, 0.95, 0.25), jetbead=(SHRUB, 7, 0.04, 0.8, 0.08), rhododendron=(SHRUB, 6, 0.05, 0.75, 0.05))
 # What is not here has none: a tree that nobody could name goes up as a cherry does
 OTHER = HABITS["blackCherry"]
 # How much a bough may turn from one step to the next: the cosine of 28 degrees

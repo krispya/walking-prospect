@@ -2,13 +2,16 @@ import type { World } from 'koota';
 import { paintingActions } from '../painting/actions.ts';
 import { STAGES } from '../painting/config.ts';
 import { walkActions } from '../walk/actions.ts';
-import { PLACES } from '../walk/config.ts';
+import { PLACES, TRAIL } from '../walk/config.ts';
 
-const places = Object.values(PLACES);
+const places: [along: number, way?: number][] = [
+  ...Object.values(PLACES).map((along): [number] => [along]),
+  [TRAIL.along, TRAIL.way],
+];
 
 /**
  * The number keys go straight to a stage of the picture, from 1 for white paper. The ones after
- * those go to places along the walk.
+ * those go to places along the walk, and the last to the trail into the woods.
  */
 export function attachStages(world: World) {
   const controller = new AbortController();
@@ -19,7 +22,7 @@ export function attachStages(world: World) {
       if (repeat || !(key >= 0)) return;
       if (key in STAGES) paintingActions(world).showStage(key);
       const place = places[key - STAGES.length];
-      if (place !== undefined) walkActions(world).goTo(place);
+      if (place !== undefined) walkActions(world).goTo(...place);
     },
     { signal: controller.signal }
   );

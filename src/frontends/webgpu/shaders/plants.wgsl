@@ -465,7 +465,7 @@ fn barkAt(p: vec3f, normal: vec3f, kind: u32, girth: f32) -> Bark {
       let scales = noise(vec2f(around * 21.0, up * 11.0)) * 0.6 + noise(vec2f(around * 43.0 + 5.0, up * 19.0)) * 0.4;
       let edge = smoothstep(0.46, 0.52, scales) * (1.0 - smoothstep(0.56, 0.68, scales));
       out.ridge = mix(0.4 + 0.5 * lines, scales, old);
-      out.color = vec3f(mix(0.85 + 0.75 * lines, mix(0.66, 1.05, smoothstep(0.36, 0.5, scales)) + 0.55 * edge, old));
+      out.color = vec3f(mix(0.85 + 0.75 * lines, mix(0.66, 1.05, smoothstep(0.36, 0.5, scales)) + 0.75 * edge, old));
     }
     // Dogwood and hawthorn are in small squares, like the back of an alligator
     case 19u, 20u: {
@@ -619,7 +619,7 @@ fn barkOf(kind: u32) -> vec3f {
     case 2u: { return srgb(0.47, 0.45, 0.42); }
     case 3u: { return srgb(0.42, 0.40, 0.37); }
     case 4u: { return srgb(0.37, 0.34, 0.31); }
-    case 5u: { return srgb(0.235, 0.20, 0.19); }
+    case 5u: { return srgb(0.29, 0.255, 0.24); }
     case 6u: { return srgb(0.36, 0.33, 0.30); }
     case 7u: { return srgb(0.46, 0.445, 0.415); }
     case 8u: { return srgb(0.44, 0.43, 0.41); }
@@ -639,7 +639,7 @@ fn barkOf(kind: u32) -> vec3f {
     case 22u: { return srgb(0.33, 0.29, 0.27); }
     case 23u: { return srgb(0.54, 0.54, 0.50); }
     // Shrubs
-    case 24u, 25u, 26u: { return srgb(0.37, 0.33, 0.285); }
+    case 24u, 25u, 26u, 27u: { return srgb(0.37, 0.33, 0.285); }
     // and stalks
     default: { return srgb(0.36, 0.44, 0.24); }
   }

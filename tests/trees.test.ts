@@ -13,6 +13,7 @@ const LOW: readonly Species[] = [
   'spicebush',
   'viburnum',
   'jetbead',
+  'rhododendron',
   'mustard',
   'fern',
   'ivy',
@@ -27,6 +28,12 @@ const LOW: readonly Species[] = [
   'mayapple',
   'starOfBethlehem',
   'violet',
+  'phlox',
+  'columbine',
+  'jumpseed',
+  'woodAster',
+  'goldenAlexanders',
+  'christmasFern',
 ];
 
 /** Every length of trunk or bough, in metres from where the game counts, with the radius of either end. */

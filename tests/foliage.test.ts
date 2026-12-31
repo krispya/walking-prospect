@@ -69,7 +69,7 @@ await test('everything that was seen by the pool in May grows there, and what is
   for (let i = 0; i < kind.length; i++) {
     const name = SPECIES[kind[i]!]!;
     many.set(name, (many.get(name) ?? 0) + 1);
-    if (!['ivy', 'fern', 'mayapple', 'bluebell'].includes(name)) continue;
+    if (!['ivy', 'fern', 'christmasFern', 'mayapple', 'bluebell'].includes(name)) continue;
     const [a, b] = [west + x[i]! / 16, north + z[i]! / 16];
     assert.notEqual(ground.surfaceAt(a, b), 'paving', `${name} at ${a}, ${b}`);
   }

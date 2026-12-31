@@ -1,13 +1,15 @@
 import type { Vec3 } from 'math';
 import type { Spells } from '../stream/breather.ts';
 import type { LandMap } from './load.ts';
+import type { Way } from './way.ts';
 
 /**
  * How far anyone can go to the left and to the right of the walk, in metres, from so many metres along it.
  * On the left that is past the edge of the pool and the fence, which stop them first. On the right it takes
  * in the edge of the lawn, the bank under the elms and the near corner of the Long Meadow, and closes in where the woods begin.
  */
-const LIMITS: readonly (readonly [along: number, left: number, right: number])[] = [
+type Limits = readonly (readonly [along: number, left: number, right: number])[];
+const LIMITS: Limits = [
   [0, 20, 30],
   [57, 20, 30],
   [87, 20, 38],
@@ -18,13 +20,24 @@ const LIMITS: readonly (readonly [along: number, left: number, right: number])[]
   [207, 14, 14],
   [242, 14, 14],
 ];
+/**
+ * The same for the Fallkill Trail: a little way in among the trees to either side of it, and out on the Long
+ * Meadow to the left of the path that it comes to.
+ */
+const TRAIL_LIMITS: Limits = [
+  [0, 11, 11],
+  [140, 11, 11],
+  [158, 24, 11],
+  [238, 24, 11],
+];
 
-/** How far to one side of the walk anyone can go, so many metres along it. */
-export function limitAt(along: number, isLeft: boolean) {
+/** How far to one side of the walk anyone can go, so many metres along it, or of another of the ways. */
+export function limitAt(along: number, isLeft: boolean, way = 0) {
+  const limits = way ? TRAIL_LIMITS : LIMITS;
   const side = isLeft ? 1 : 2;
-  const next = LIMITS.findIndex(([at]) => at > along);
-  if (next === -1) return LIMITS.at(-1)![side];
-  const [a, b] = [LIMITS[Math.max(0, next - 1)]!, LIMITS[next]!];
+  const next = limits.findIndex(([at]) => at > along);
+  if (next === -1) return limits.at(-1)![side];
+  const [a, b] = [limits[Math.max(0, next - 1)]!, limits[next]!];
   if (a === b) return a[side];
   return a[side] + ((b[side] - a[side]) * (along - a[0])) / (b[0] - a[0]);
 }
@@ -32,9 +45,20 @@ export function limitAt(along: number, isLeft: boolean) {
 /** A square that is well within the limits, next to one that is near or a little past them. */
 const INSIDE = 2;
 /** Marks every square of the ground that is within the limits, or no more than so far past them. */
-export function* markWithin({ area, route }: LandMap, margin: number): Spells<Uint8Array> {
-  const { columns, rows, west, north } = area;
+export function* markWithin({ area, ways }: LandMap, margin: number): Spells<Uint8Array> {
+  const { columns, rows } = area;
   const within = new Uint8Array(columns * rows);
+  for (const way of ways.keys()) yield* markBeside(within, area, ways[way]!.path, way, margin);
+  return within;
+}
+
+function* markBeside(
+  within: Uint8Array,
+  { columns, rows, west, north }: LandMap['area'],
+  route: Way['path'],
+  way: number,
+  margin: number
+): Spells<void> {
   // The circles overlap so much that every other one will do
   for (let s = 0; s < route.length; s += 2) {
     if (s % 80 === 0) yield;
@@ -43,7 +67,7 @@ export function* markWithin({ area, route }: LandMap, margin: number): Spells<Ui
       route[Math.max(0, s - 1)]!,
       route[Math.min(s + 1, route.length - 1)]!,
     ];
-    const [left, right] = [limitAt(s, true) + margin, limitAt(s, false) + margin];
+    const [left, right] = [limitAt(s, true, way) + margin, limitAt(s, false, way) + margin];
     const reach = Math.ceil(Math.max(left, right));
     const [i, j] = [Math.round(x - west), Math.round(z - north)];
     for (let v = Math.max(0, j - reach); v <= Math.min(rows - 2, j + reach); v++) {
@@ -57,7 +81,6 @@ export function* markWithin({ area, route }: LandMap, margin: number): Spells<Ui
       }
     }
   }
-  return within;
 }
 
 /** Near enough to the middle of the stream that it is never a way over, even where a rock is dry. */
@@ -159,7 +182,7 @@ export function* traceShore(
   return shore;
 }
 
-/** Finds a place to make straight for that is nearer to the walk, or nothing where there is no way back. */
+/** Finds a place to make straight for that is nearer to the way it is for, or nothing where there is no way back. */
 export type WayBack = (x: number, z: number) => [x: number, z: number] | undefined;
 
 /** Metres that the way back keeps from whatever is in the way. Any less and it could slip between two squares. */
@@ -177,15 +200,15 @@ const AROUND = [-1, 0, 1].flatMap((dj) =>
 
 /**
  * Works out how to get back to the walk from anywhere within the limits, round the trees and never through
- * the water or a fence.
+ * the water or a fence, and to each of the trails.
  */
-export function* createWayBack(
-  { area, route, decks, floorHeight, groundHeight }: LandMap,
+export function* createWaysBack(
+  { area, ways, decks, floorHeight, groundHeight }: LandMap,
   within: Uint8Array,
   depths: Float32Array,
   posts: readonly (readonly [x: number, z: number, radius: number])[],
   walls: readonly (readonly [Readonly<Vec3>, Readonly<Vec3>])[]
-): Spells<WayBack> {
+): Spells<WayBack[]> {
   const { columns, rows, west, north } = area;
   const isShut = Uint8Array.from(within, (yes, at) => Number(yes < INSIDE || depths[at]! > -0.02));
   const shut = (x: number, z: number, radius: number) => {
@@ -212,23 +235,27 @@ export function* createWayBack(
       shutLine(points[i]!, points[i + 1]!, width / 2 + BERTH);
   }
 
-  const left = new Float32Array(columns * rows).fill(Infinity);
-  const queue: number[] = [];
-  for (const [s, [x, z]] of route.entries()) {
-    const at = Math.round(z - north) * columns + Math.round(x - west);
-    left[at] = Math.min(left[at]!, (route.length - 1 - s) * HURRY);
-    // Nobody gets onto a bridge but at its ends
-    if (floorHeight(x, z) < groundHeight(x, z) + 0.4) queue.push(at);
-  }
-  for (let next = 0; next < queue.length; next++) {
-    if (next % 20000 === 0) yield;
-    const at = queue[next]!;
-    for (const { di, dj, far } of AROUND) {
-      const beside = at + dj * columns + di;
-      if (isShut[beside] || left[at]! + far >= left[beside]! - 1e-3) continue;
-      left[beside] = left[at]! + far;
-      queue.push(beside);
+  /** How far it is from every square to a way, by whatever is open. A trail goes round, so on that no end is ahead. */
+  function* measure({ path }: Way, hurry: number): Spells<Float32Array> {
+    const left = new Float32Array(columns * rows).fill(Infinity);
+    const queue: number[] = [];
+    for (const [s, [x, z]] of path.entries()) {
+      const at = Math.round(z - north) * columns + Math.round(x - west);
+      left[at] = Math.min(left[at]!, (path.length - 1 - s) * hurry);
+      // Nobody gets onto a bridge but at its ends
+      if (floorHeight(x, z) < groundHeight(x, z) + 0.4) queue.push(at);
     }
+    for (let next = 0; next < queue.length; next++) {
+      if (next % 20000 === 0) yield;
+      const at = queue[next]!;
+      for (const { di, dj, far } of AROUND) {
+        const beside = at + dj * columns + di;
+        if (isShut[beside] || left[at]! + far >= left[beside]! - 1e-3) continue;
+        left[beside] = left[at]! + far;
+        queue.push(beside);
+      }
+    }
+    return left;
   }
 
   type Wall = (typeof walls)[number];
@@ -260,7 +287,7 @@ export function* createWayBack(
     return true;
   };
 
-  return (x, z) => {
+  const follow = (left: Float32Array, x: number, z: number): ReturnType<WayBack> => {
     const [i, j] = [Math.round(x - west), Math.round(z - north)];
     let at = j * columns + i;
     if (isShut[at]) {
@@ -292,4 +319,10 @@ export function* createWayBack(
     }
     return [west + (at % columns), north + Math.floor(at / columns)];
   };
+  const waysBack: WayBack[] = [];
+  for (const [n, way] of ways.entries()) {
+    const left = yield* measure(way, n ? 0 : HURRY);
+    waysBack.push((x, z) => follow(left, x, z));
+  }
+  return waysBack;
 }

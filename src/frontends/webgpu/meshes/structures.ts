@@ -18,6 +18,8 @@ export const WIRE_HIGH = FENCE.high - FENCE.rail - FENCE.low;
 const CABLES = { highs: [0.3, 0.58], post: 0.045, top: 0.66, foot: 1.4, thick: 0.008 };
 /** How far apart the posts of the bridge are, how thick, and how high its two rails. */
 const BRIDGE = { bay: 1.15, post: 0.105, top: 1.12, rails: [0.5, 0.94], rail: 0.062 };
+/** Half of how wide a stake behind the logs of a trail is, and how deep, and how thick the wire round it. */
+const STAKE = { across: 0.034, deep: 0.019, wire: 0.004 };
 /** Metres to a square of still water. The ground hides it where it goes past the edge of a pool. */
 const SHEET = 4;
 
@@ -49,7 +51,9 @@ export function* buildStructures(land: WholeLand) {
   for (const bench of land.benches) addBench(builder, bench, roll);
   for (const basket of land.baskets) addBasket(builder, basket);
   yield;
-  for (const log of land.logs) addLog(builder, log, roll);
+  for (const log of land.logs) addLog(builder, log, roll, 3, roll());
+  yield;
+  for (const trail of land.trails) addEdging(builder, trail, roll);
   for (const stump of land.stumps) addStump(builder, stump, roll);
   yield;
   return {
@@ -435,14 +439,15 @@ function addBasket(builder: Builder, [x, y, z]: Vec3) {
   }
 }
 
-/** A tree that was left to lie: a little bent, thinner to one end, with a few stubs where its boughs were. */
+/** A tree that was left to lie: a little bent, thinner to one end, with so many stubs where its boughs were, and so far gone. */
 function addLog(
   builder: Builder,
   [ax, ay, az, bx, by, bz, radius]: WholeLand['logs'][number],
-  roll: Roll
+  roll: Roll,
+  stubs: number,
+  age: number
 ) {
   const SIDES = 10;
-  const age = roll();
   const [a, b]: [Vec3, Vec3] = [
     [ax, ay, az],
     [bx, by, bz],
@@ -465,7 +470,7 @@ function addLog(
   builder.kind('sawn', 0.3 + 0.6 * age);
   addCut(builder, a, vec3.scale(vec3.create(), way, -1), (k) => thick(0, k), SIDES);
   addCut(builder, b, way, (k) => thick(1, k), SIDES);
-  for (let k = 0; k < 3; k++) {
+  for (let k = 0; k < stubs; k++) {
     const t = 0.25 + 0.6 * roll();
     const foot = line[Math.round(t * 8)]!;
     const out = roll() < 0.5 ? -1 : 1;
@@ -485,6 +490,61 @@ function addLog(
       () => radius * 0.18,
       6
     );
+  }
+}
+
+/**
+ * The logs that a trail is laid between. What keeps them from rolling off down the hill is a stake near each end,
+ * split from a length of wood and driven in behind them, with a turn of wire round the two.
+ */
+function addEdging(
+  builder: Builder,
+  { path, edging }: Pick<WholeLand['trails'][number], 'path' | 'edging'>,
+  roll: Roll
+) {
+  const { across, deep, wire } = STAKE;
+  for (const log of edging) {
+    // Most were laid only a few years ago
+    addLog(builder, log, roll, roll() < 0.3 ? 1 : 0, roll() ** 2.2);
+    const [ax, ay, az, bx, by, bz, radius] = log;
+    const long = Math.hypot(bx - ax, bz - az);
+    const [middleX, middleZ] = [(ax + bx) / 2, (az + bz) / 2];
+    const [nearX, nearZ] = path.reduce((best, at) =>
+      Math.hypot(at[0] - middleX, at[1] - middleZ) < Math.hypot(best[0] - middleX, best[1] - middleZ)
+        ? at
+        : best
+    );
+    // Away from where people walk
+    const side: Vec3 = [-(bz - az) / long, 0, (bx - ax) / long];
+    const out = side[0] * (middleX - nearX) + side[2] * (middleZ - nearZ) > 0 ? 1 : -1;
+    for (const s of long < 1.6 ? [0.5] : [0.32 / long, 1 - 0.32 / long]) {
+      const t = s + (roll() - 0.5) * 0.06;
+      const thick = radius * (1.12 - 0.42 * t);
+      const heart: Vec3 = [ax + (bx - ax) * t, ay + (by - ay) * t, az + (bz - az) * t];
+      const beside = (up: number, away: number): Vec3 => [
+        heart[0] + side[0] * out * away,
+        heart[1] + up,
+        heart[2] + side[2] * out * away,
+      ];
+      const lean = (roll() - 0.3) * 0.05;
+      const high = thick + 0.03 + 0.1 * roll();
+      builder.kind('timber', 0.1 + 0.4 * roll(), roll());
+      addBeam(
+        builder,
+        beside(-thick - 0.2, thick + deep),
+        beside(high, thick + deep + lean),
+        across * (0.8 + 0.5 * roll()),
+        deep
+      );
+      const loop = Array.from({ length: 11 }, (_, k): Vec3 => {
+        const angle = (k / 10) * Math.PI * 2;
+        // Round the stake too, on that side of it
+        const reach = thick * 1.07 + (Math.cos(angle) > 0.4 ? deep * 2 : 0);
+        return beside(Math.sin(angle) * thick * 1.07, Math.cos(angle) * reach);
+      });
+      builder.kind('steel', 0.2);
+      addRound(builder, loop, () => wire, 4);
+    }
   }
 }
 

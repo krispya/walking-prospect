@@ -9,8 +9,8 @@ const IN_A_ROW = 60_000;
 /** Milliseconds to leave the phone in peace before the first of them. It doubles each time. */
 const PAUSE = 400;
 
-/** How many metres along the walk the child was, and how many the picture had been painted for. */
-export type Whereabouts = { along: number; walked: number };
+/** Which way the child was on and how many metres along it, and how many the picture had been painted for. */
+export type Whereabouts = { way: number; along: number; walked: number };
 type Restart = { count: number; time: number; from?: Whereabouts };
 
 function read(): Restart | undefined {

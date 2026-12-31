@@ -9,11 +9,15 @@ import { GIRTH_BITS, LIMB_WORDS } from './meshes/plants.ts';
 
 /** The cosine of the sharpest turn that one length goes on from another at. Past it one comes out of the side of the other. */
 const TURN = 0.4;
+/** How much of the way where two meet is the shorter one's at the most. A very short one may point anywhere. */
+const MOSTLY = 0.7;
 /** How far beside a bough whatever grows on it may start, and how far apart the places to look for it are, in meters. */
 const BESIDE = 0.3;
 const APART = 0.35;
 /** How much of the way of the wood it grows on a bough sets out with. */
 const ALONG = 0.7;
+/** How far from straight on a bough is at its other end when it sets out with none of that, as one less the cosine. */
+const SHARPEST = 0.25;
 /** How much thicker a bough is where it leaves, and how much of what it is on it may be at the most. */
 const SWELLS = 1.6;
 const MOST = 0.85;
@@ -163,7 +167,9 @@ export function* bendLimbs(words: Uint16Array, owners: ArrayLike<number>): Spell
     const next = begins.get(spot(i * LIMB_WORDS + 4));
     if (next === undefined || next === i || dot(ways[i]!, ways[next]!) < TURN) continue;
     const [a, b] = [ways[i]!, ways[next]!];
-    const mixed = a.map((v, k) => v * longs[next]! + b[k]! * longs[i]!) as Way;
+    const share = longs[next]! / (longs[i]! + longs[next]!);
+    const own = Math.min(MOSTLY, Math.max(1 - MOSTLY, share));
+    const mixed = a.map((v, k) => v * own + b[k]! * (1 - own)) as Way;
     into[i] = from[next] = toward(...mixed);
   }
   for (let i = 0; i < count; i++) {
@@ -172,8 +178,11 @@ export function* bendLimbs(words: Uint16Array, owners: ArrayLike<number>): Spell
     const bough = findBough(i);
     if (bough < 0) continue;
     const [own, other] = [ways[i]!, into[bough] ?? ways[bough]!];
+    // One that turns at its other end too has less of a turn to make at this one
+    const turned = into[i] ? Math.max(0, 1 - (1 - dot(own, into[i]!)) / SHARPEST) : 1;
     // One that turns back sets out straight, or it would go round in a hook
-    if (dot(own, other) > 0) from[i] = toward(...(own.map((v, k) => v + ALONG * other[k]!) as Way));
+    if (dot(own, other) > 0)
+      from[i] = toward(...(own.map((v, k) => v + ALONG * turned * other[k]!) as Way));
     const at = i * LIMB_WORDS;
     const most = Math.max(girthOf(i), MOST * girthOf(bough));
     words[at + 3] = Math.min(GIRTH, SWELLS * girthOf(i), most);

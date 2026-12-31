@@ -1,11 +1,12 @@
-"""The west and south shores of the Upper Pool in Prospect Park: what is laid and built along the walk, and where the water stands.
+"""The west and south shores of the Upper Pool in Prospect Park: what is laid and built along the walk, on the trail that goes
+up into the woods from it, and where the water stands.
 
 Traced by hand from the state's photograph of spring 2024, with the heights of the lidar, and compared with
 the pictures in references/. All of it is in meters to the east and to the north of ORIGIN in survey.py.
 """
 
 import numpy as np
-from shapely.geometry import LineString, Polygon
+from shapely.geometry import LineString, Point, Polygon
 
 # The walk. It starts where the path from the north runs between the trees along the Lower Pool and the lawn, joins
 # another under the old elms, passes Dog Beach, bends round the end of the Long Meadow,
@@ -15,6 +16,12 @@ ROUTE = [
     (-49.0, -11.4), (-45.0, -15.6), (-40.4, -19.2), (-35.5, -21.6), (-30.5, -23.2), (-25.4, -25.1), (-20.3, -26.9), (-15.6, -29.0), (-10.8, -31.6),
     (-5.6, -34.9), (-1.4, -38.0), (2.8, -41.4), (6.4, -44.2), (10.2, -46.9), (15.1, -50.4), (19.6, -52.5), (25, -53.9), (30, -55.1), (34.2, -56.4),
     (39.6, -58.9), (46, -61.8), (53.6, -65.1)]
+
+# The Fallkill Trail, by its number on the street map. It leaves the walk short of the bridge, goes along the still water and up
+# past the falls, over the hill and down to the edge of the Long Meadow. It had been behind a fence for 28 years when it was
+# opened in October 2023. From the end of it the path along the meadow goes back to where the walk comes by:
+FALLKILL_TRAIL = 1220636629
+MEADOW_PATH = [(-73.6, -78.4), (-75.0, -75.4), (-74.6, -69.9), (-74.1, -60), (-74.2, -48.4), (-74.2, -36), (-73.7, -27), (-72.6, -21), (-70.2, -15.8), (-66.6, -10.0), (-62.4, -6.9), (-57.6, -6.1), (-53.4, -7.6)]
 
 # ---- What is laid
 
@@ -60,12 +67,13 @@ LOWER_BANK = Polygon([
 # How deep it is, and how far out from the shore it takes to get so deep
 DEEP, SHELF = 1.3, 7.0
 
-# The Fallkill: over the rocks at its head, still as far as the bridge, and down again into the Upper Pool.
+# The Fallkill: over the rocks at its head, still as far as the bridge, and down again into the Upper Pool. The still water is as
+# wide as the lidar has the ground level at that height.
 # Where it runs, how high the water is and how far it goes to either side
 STREAM = [
     (-8.9, -86.0, 44.2, 0.7), (-8.7, -84.4, 43.7, 0.8), (-8.9, -82.9, 42.9, 1.0), (-8.4, -81.4, 42.2, 1.2), (-8.9, -80.0, 41.1, 1.3), (-8.4, -78.6, 40.4, 1.4), (-8.8, -77.4, 39.4, 1.7),
-    (-8.6, -76.0, 39.0, 2.0), (-8.2, -74.0, FALLKILL_LEVEL, 2.3), (-7.8, -70.0, FALLKILL_LEVEL, 2.5), (-7.4, -65.0, FALLKILL_LEVEL, 2.4), (-6.4, -60.0, FALLKILL_LEVEL, 2.6), (-4.6, -56.4, FALLKILL_LEVEL, 3.2),
-    (-0.8, -54.6, FALLKILL_LEVEL, 2.5), (4.0, -53.7, FALLKILL_LEVEL, 1.9), (8.6, -52.6, FALLKILL_LEVEL, 1.9), (11.4, -50.9, FALLKILL_LEVEL, 1.9), (13.0, -48.8, 38.86, 1.8), (14.2, -46.6, 38.8, 1.7), (15.0, -44.7, 38.45, 1.5),
+    (-9.0, -75.8, 39.0, 2.2), (-9.0, -73.6, FALLKILL_LEVEL, 2.8), (-8.0, -70.0, FALLKILL_LEVEL, 3.3), (-7.6, -67.0, FALLKILL_LEVEL, 4.3), (-6.9, -64.0, FALLKILL_LEVEL, 4.8), (-5.4, -61.0, FALLKILL_LEVEL, 4.9),
+    (-4.2, -58.2, FALLKILL_LEVEL, 5.1), (-3.4, -55.8, FALLKILL_LEVEL, 4.7), (-0.6, -54.7, FALLKILL_LEVEL, 3.6), (3.6, -54.2, FALLKILL_LEVEL, 2.3), (8.6, -52.6, FALLKILL_LEVEL, 1.9), (11.4, -50.9, FALLKILL_LEVEL, 1.9), (13.0, -48.8, 38.86, 1.8), (14.2, -46.6, 38.8, 1.7), (15.0, -44.7, 38.45, 1.5),
     (15.6, -43.3, 37.7, 1.4), (16.0, -42.2, 37.2, 1.5), (16.5, -40.9, 36.62, 1.8), (17.2, -38.6, 36.4, 2.0), (18.0, -35.4, 36.35, 2.2), (18.8, -31.6, POOL_LEVEL, 2.6)]
 
 # ---- What is built
@@ -83,7 +91,7 @@ FENCES = [
     # Round the wedge between the two paths
     [(-46.6, -18.4), (-50.9, -14.5), (-54.9, -11.4), (-58.6, -10.2), (-61.9, -11.2), (-65.4, -13.3), (-68.7, -20.4), (-70.4, -28)],
     # and the woods across from it, with a way in to the Fallkill Trail
-    [(-46.6, -18.4), (-42.4, -21.9), (-37.0, -24.5), (-31.6, -26.2), (-26.4, -28.1), (-21.6, -30.0), (-17.2, -32.0), (-12.8, -34.4), (-7.8, -37.6), (-3.8, -40.6), (-1.4, -42.6)],
+    [(-46.6, -18.4), (-42.4, -21.9), (-37.0, -24.5), (-31.6, -26.2), (-26.4, -28.1), (-21.6, -30.0), (-17.2, -32.0), (-12.8, -34.4), (-7.8, -37.6), (-3.8, -40.6), (-1.7, -42.0)],
     [(3.4, -45.2), (6.0, -47.3), (8.4, -49.2)],
     # Past the bridge, on both sides as far as the fork
     [(16.8, -48.1), (20.6, -50.0), (25.6, -51.4), (30.2, -52.4), (34.2, -52.8), (40.0, -50.4)],
@@ -114,6 +122,75 @@ LOGS = [
     ((21.8, -58.6), (27.2, -60.2), 0.16), ((25.6, -43.8), (31.6, -46.9), 0.2), ((-33.4, -13.6), (-29.6, -15.4), 0.15)]
 
 
+# Boulders that the trail goes round or was laid up against: how far along it, how far to the left of the middle, how far across,
+# how high, and which way each is turned. The first are the ones in the pictures, by the still water
+TRAILSIDE = [
+    (7.5, 2.5, 1.3, 0.6, 20), (14.5, 3.0, 2.1, 0.75, 145), (17.8, -2.0, 1.35, 0.55, 70), (24.0, 2.4, 1.0, 0.5, 10), (31.5, -2.5, 1.5, 0.8, 100), (43.0, 2.2, 0.9, 0.45, 60), (52.5, -2.6, 1.7, 0.95, 35), (54.4, -3.4, 1.0, 0.55, 80),
+    (66.0, 2.7, 1.4, 0.7, 120), (83.5, -2.3, 1.1, 0.5, 15), (94.0, 3.2, 1.8, 0.9, 50), (109.0, -2.4, 1.0, 0.5, 130), (127.5, 2.3, 1.2, 0.6, 85)]
+# Rhododendrons by the first bend of it: where, how high, and how far out
+RHODODENDRONS = [(-19.6, -51.6, 2.3, 1.35), (-22.4, -51.9, 1.9, 1.2), (-13.4, -46.6, 1.7, 1.0), (4.6, -57.9, 1.6, 0.95)]
+# Where there are no logs along it: to the left or to the right, from how far along to how far
+OPENINGS = {1: [(33.0, 36.4), (69.0, 72.6), (112.0, 115.6)], -1: [(8.4, 11.8), (56.0, 59.4), (96.0, 99.4), (133.0, 136.4)]}
+
+
+def beside(line, s, out):
+    """A place so far to the left of a line, so many meters along it."""
+    p, q = line.interpolate(max(0, s - 0.4)), line.interpolate(min(line.length, s + 0.4))
+    x, y = q.x - p.x, q.y - p.y
+    middle, long = line.interpolate(s), np.hypot(x, y)
+    return middle.x - y / long * out, middle.y + x / long * out
+
+
+def edging(line, trunks, rocks):
+    """The logs that the trail is laid between: like LOGS.
+
+    They are what was cut or had come down in these woods, as long as they came, one against the next on either side. Each is
+    held to a split stake or two with wire. Where there is a tree or a boulder that does for an edge instead."""
+    rng = np.random.default_rng(2023)
+    standing = [(x, y, r) for x, y, r in [*trunks, *((x, y, across * 0.45) for x, y, across, *_ in rocks)] if line.distance(Point(x, y)) < 3]
+    logs = []
+    for side in (1, -1):
+        s = 3.4
+        while s < line.length - 3.2:
+            gap = next((b for a, b in OPENINGS[side] if a - 0.6 < s < b), None)
+            if gap:
+                s = gap
+                continue
+            until = min([a for a, _ in OPENINGS[side] if a > s] + [line.length - 2.4])
+            long, thick = min(rng.uniform(1.5, 4.6), until - s), rng.uniform(0.085, 0.185)
+            for _ in range(8):
+                a, b = (np.array(beside(line, at, side * (1.06 + thick + rng.uniform(0, 0.09)))) for at in (s, s + long))
+                log = LineString([a, b])
+                # One that is too long for the bend would lie across the trail
+                inside = line.distance(log.interpolate(0.5, normalized=True)) < 1.0 + thick * 0.8
+                if not inside and all(log.distance(Point(x, y)) > r + thick * 0.8 for x, y, r in standing):
+                    break
+                long *= 0.72
+            else:
+                s += 0.5
+                continue
+            if long > 0.7:
+                a, b = (a, b) if rng.random() < 0.6 else (b, a)
+                logs.append((tuple(a.round(2)), tuple(b.round(2)), round(thick, 3)))
+            s += long + (rng.uniform(0.02, 0.16) if rng.random() < 0.75 else rng.uniform(0.3, 1.0))
+    return logs
+
+
+def windfall(line, trunks, off):
+    """What has come down on either side of it and was left: like LOGS. `off` is where none can lie."""
+    rng = np.random.default_rng(1995)
+    logs = []
+    while len(logs) < 17:
+        s, side, turn, long, thick = rng.uniform(16, line.length - 8), rng.choice([-1, 1]), rng.uniform(0, np.pi), rng.uniform(2.2, 8.5), rng.uniform(0.09, 0.24)
+        x, y = beside(line, s, side * rng.uniform(3.4, 15))
+        across = np.array([np.cos(turn), np.sin(turn)]) * long / 2
+        log = LineString([(x - across[0], y - across[1]), (x + across[0], y + across[1])])
+        if line.distance(log) < 2.1 or log.distance(off) < 0.7 or any(log.distance(Point(a, b)) < r + thick + 0.1 for a, b, r in trunks) or any(log.distance(LineString(l[:2])) < 1 for l in logs):
+            continue
+        logs.append((tuple(np.round(log.coords[0], 2)), tuple(np.round(log.coords[1], 2)), round(thick, 3)))
+    return logs
+
+
 def falls():
     """The rocks that the two falls come down over, and those along the still water between: like BOULDERS.
 
@@ -136,8 +213,8 @@ def falls():
     pile([(12.8, -45.6), (13.6, -43.0), (14.4, -40.0)], 1.0, 20, 0.5, 1.5)
     pile([(17.4, -45.6), (17.9, -43.0), (18.6, -39.6)], 1.0, 20, 0.5, 1.5)
     pile([(14.9, -44.9), (16.6, -40.4)], 0.9, 15, 0.35, 0.95)
-    pile([(-10.8, -72), (-10.4, -64), (-9.4, -57), (-6, -52.2), (0, -51.6), (6, -50.8)], 0.8, 26, 0.35, 1.0)
-    pile([(-5.4, -72), (-4.8, -64), (-3.6, -59.4), (2, -56.6), (8, -55.4), (12.6, -53.6)], 0.8, 26, 0.35, 1.0)
+    pile([(-11.6, -72), (-12.4, -66), (-11.8, -62), (-9.6, -58), (-8.4, -53.4), (-5.6, -50.8), (0, -51), (6, -51.4)], 0.8, 30, 0.35, 1.0)
+    pile([(-4.8, -71), (-2.8, -66), (0, -61), (2, -57.8), (6, -56.2), (12.6, -53.6)], 0.8, 26, 0.35, 1.0)
     return rocks
 
 

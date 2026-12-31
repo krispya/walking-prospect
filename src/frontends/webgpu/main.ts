@@ -6,7 +6,7 @@ import { createPhysics } from '../../physics/context.ts';
 import { createLine, readAsset, readFile, tidyAssets } from '../../stream/assets.ts';
 import { createBreather, finish, workInSpells } from '../../stream/breather.ts';
 import { walkActions } from '../../walk/actions.ts';
-import { START } from '../../walk/config.ts';
+import { START, TRAIL } from '../../walk/config.ts';
 import { Walk } from '../../walk/traits.ts';
 import { fillWorld, openWorld } from '../../world.ts';
 import { attachSound } from '../audio/attach.ts';
@@ -55,9 +55,11 @@ async function start() {
   const whole = loadWhole(read, land, breathe);
   const sources: Sources = { survey, land, whole, child, read, breathe };
 
-  // The address can start the walk further along, as in ?at=98 for so many metres, where there is
-  // nothing to stand on yet. So can a walk that goes on.
-  const at = from?.along ?? params.get('at');
+  // The address can start the walk further along, as in ?at=98 for so many metres, or on the trail into
+  // the woods, as in ?trail=20, where there is nothing to stand on yet. So can a walk that goes on.
+  const trail = params.get('trail');
+  const way = from?.way ?? (trail === null ? 0 : TRAIL.way);
+  const at = from?.along ?? trail ?? params.get('at');
   const [renderer, physics, ground] = await Promise.all([
     track(createRenderer(canvas, sources, quality)),
     track(engine.then(createPhysics)),
@@ -66,7 +68,7 @@ async function start() {
   const world = openWorld(physics, ground);
   if (at !== null) {
     finish(fillWorld(world, await whole));
-    walkActions(world).goTo(Number(at));
+    walkActions(world).goTo(Number(at), way);
   }
   loading.remove();
 
@@ -139,10 +141,11 @@ async function start() {
 
   void renderer.gpu.device.lost.then(async () => {
     cancelAnimationFrame(frameId);
-    const { along } = world.get(Walk)!;
+    const { way, along } = world.get(Walk)!;
     const { walked } = world.get(Painting)!;
     // Hardly begun, it had better begin again: that is there much sooner than the middle of it
-    if (await restart(along > START + 5 ? { along, walked } : undefined)) return;
+    const isBegun = way > 0 || along > START + 5;
+    if (await restart(isBegun ? { way, along, walked } : undefined)) return;
     live.detachControls();
     live.detachStages();
     live.sound.detach();

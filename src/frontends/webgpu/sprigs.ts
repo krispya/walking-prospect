@@ -35,7 +35,7 @@ export function writeSheets() {
   const edges: number[] = [];
   const sheets = CUTS.flatMap(({ cut, seed }, layer) => {
     const { set, many, long, stalk = 0, spread, edge = [], uneven = 0, teeth, veins = 0 } = cut;
-    const { ribs, leaflets = 0, turned = 0, petals } = cut;
+    const { ribs, leaflets = 0, turned = 0, blot = 0, petals } = cut;
     const first = edges.length / 4;
     // How far round the edge each place is, for the teeth to be as large all the way
     let round = 0;
@@ -51,7 +51,7 @@ export function writeSheets() {
     const flower = [stalk, petal, point, eye];
     const outline = [first, edge.length, teeth?.[0] ?? 0, teeth?.[1] ?? 0];
     const leaf = [uneven, veins, leaflets, turned];
-    const own = [layer * 16 + seed, teeth?.[2] ? 1 : 0, wide, 0];
+    const own = [layer * 16 + seed, teeth?.[2] ? 1 : 0, wide, blot];
     const rays = [ribs?.[0] ?? 0, ((ribs?.[1] ?? 0) * Math.PI) / 180, 0, 0];
     return [parts, flower, outline, leaf, own, rays].flat();
   });

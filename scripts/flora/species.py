@@ -3,8 +3,9 @@
 # In step with SPECIES in src/flora/species.ts
 SPECIES = ["redOak", "pinOak", "whiteOak", "tulipTree", "sweetgum", "blackCherry", "elm", "hackberry", "redMaple", "sugarMaple",
            "beech", "sycamore", "ash", "linden", "birch", "cottonwood", "willow", "locust", "hornbeam", "hawthorn", "dogwood", "crabapple",
-           "whitePine", "holly", "spicebush", "viburnum", "jetbead", "mustard", "fern", "ivy", "geranium", "bluebell", "mugwort", "flag", "spatterdock",
-           "bittersweet", "porcelainBerry", "goldenrod", "mayapple", "starOfBethlehem", "violet"]
+           "whitePine", "holly", "spicebush", "viburnum", "jetbead", "rhododendron", "mustard", "fern", "ivy", "geranium", "bluebell", "mugwort", "flag", "spatterdock",
+           "bittersweet", "porcelainBerry", "goldenrod", "mayapple", "starOfBethlehem", "violet",
+           "phlox", "columbine", "jumpseed", "woodAster", "goldenAlexanders", "christmasFern"]
 KIND = {name: i for i, name in enumerate(SPECIES)}
 
 # What those who counted the trees called them. One name here stands for a few that are hard to tell apart from the
@@ -22,10 +23,11 @@ def known(kind):
 
 
 # What comes up from the ground on many stems, and what has none of wood
-BUSHES = ("spicebush", "viburnum", "jetbead")
+BUSHES = ("spicebush", "viburnum", "jetbead", "rhododendron")
 VINES = ("bittersweet", "porcelainBerry")
-HERBS = ("mustard", "fern", "ivy", "geranium", "bluebell", "mugwort", "flag", "spatterdock", "goldenrod", "mayapple", "starOfBethlehem", "violet", *VINES)
+HERBS = ("mustard", "fern", "ivy", "geranium", "bluebell", "mugwort", "flag", "spatterdock", "goldenrod", "mayapple", "starOfBethlehem", "violet",
+         "phlox", "columbine", "jumpseed", "woodAster", "goldenAlexanders", "christmasFern", *VINES)
 # Trees that stay small, whatever stands over them
 SMALL = ("hornbeam", "hawthorn", "dogwood", "crabapple", "holly")
 # What keeps its leaves over the winter
-EVERGREEN = ("whitePine", "holly")
+EVERGREEN = ("whitePine", "holly", "rhododendron")

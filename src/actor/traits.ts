@@ -6,11 +6,15 @@ export const IDLE_DELAY = 4_000;
 /** The same for one who has left the path, to look at the water for as long as they like. */
 export const LINGER_DELAY = 20_000;
 
-/** The walk nobody is steering. Warmup eases it in and the rates turn the view. A world trait. */
+/**
+ * The walk nobody is steering. Warmup eases it in and the rates turn the view. It goes along a trail the way that
+ * whoever was on it was facing, which can be back. A world trait.
+ */
 export const Idle = trait({
   lastInput: -1,
   first: true,
   hasTilted: false,
+  isReturning: false,
   lastPitch: -1,
   warmup: 0,
   yawRate: 0,

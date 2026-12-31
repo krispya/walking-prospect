@@ -71,7 +71,7 @@ export const watchControls = system((world) => {
 
 /**
  * Strolls along the walk when nobody else is, lets the view drift round, and stops at the end. Goes back
- * to the walk first if somebody has left it.
+ * to the walk first if somebody has left it, and along a trail if that is what they are on.
  */
 export const stroll = system((world) => {
   const { current } = world.get(Time)!;
@@ -93,26 +93,32 @@ export const stroll = system((world) => {
   }
   if (!world.has(Guidance)) world.add(Guidance);
   // Nobody has gone far before it is there
-  const wayBack = world.get(Homeward)?.wayBack;
+  const waysBack = world.get(Homeward)?.waysBack;
   world
     .query(Global(Idle, Guidance), R(Transform, Look, Global(Time, Land, Walk)), IsPlayer)
-    .each((idle, guidance, transform, look, { delta, elapsed }, land, { along }) => {
+    .each((idle, guidance, transform, look, { delta, elapsed }, land, { way, along }) => {
       const { $0: x, $2: z } = transform.position;
+      const { pointAt, yawAt } = land.ways[way]!;
+      // Whoever faces neither one way nor the other goes on as before
+      const isAhead = Math.cos(wrap(look.yaw - yawAt(along)));
+      if (!idle.warmup || Math.abs(isAhead) > 0.5) idle.isReturning = isAhead < 0;
+      // The walk only goes one way
+      const [onward, about] = way && idle.isReturning ? [-1, Math.PI] : [1, 0];
       idle.lastPitch = pitch;
       idle.hasTilted = false;
       idle.warmup = Math.min(1, idle.warmup + delta / WARMUP_SECONDS);
       const pace = idle.warmup * idle.warmup * (3 - 2 * idle.warmup);
-      const left = Math.max(0, land.length - REST - along);
+      const left = way ? Infinity : Math.max(0, land.length - REST - along);
 
       // Nobody keeps to the exact middle of a path
-      const [nx, nz] = land.pointAt(along + STEP_AHEAD);
-      const facing = land.yawAt(along + STEP_AHEAD);
+      const [nx, nz] = pointAt(along + STEP_AHEAD * onward);
+      const facing = yawAt(along + STEP_AHEAD * onward);
       const weave = 0.22 * Math.sin(elapsed * 0.23);
       let dx = nx + Math.cos(facing) * weave - x;
       let dz = nz - Math.sin(facing) * weave - z;
-      const back = isOff ? wayBack?.(x, z) : undefined;
+      const back = isOff ? waysBack?.[way]?.(x, z) : undefined;
       if (back) [dx, dz] = [back[0] - x, back[1] - z];
-      const ahead = back ? Math.atan2(-dx, -dz) : land.yawAt(along + LOOK_AHEAD, 4);
+      const ahead = back ? Math.atan2(-dx, -dz) : yawAt(along + LOOK_AHEAD * onward, 4) + about;
       // One who has to turn round first does that, and then sets off
       const ready = back ? Math.max(0, Math.cos(wrap(ahead - look.yaw))) : 1;
       const stride =

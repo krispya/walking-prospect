@@ -41,6 +41,8 @@ export type Cut = {
   leaflets?: number;
   /** How many of them show their other side, or in what a vine has just put out, are still new */
   turned?: number;
+  /** How far to either side of the middle of each there is a dark blot across it, next to how long it is */
+  blot?: number;
   /** For a flower: how many petals, from notched at -1 to pointed at 1, and how much of it the eye is */
   petals?: readonly [many: number, point: number, eye: number];
 };
@@ -400,6 +402,15 @@ export const LEAVES = {
     veins: 9,
     edge: trace('0,0 3,13 14,24 36,28 58,20 80,7 100,0'),
   },
+  // Long and leathery, in a wheel round the end of each twig
+  rhododendron: {
+    set: 'whorl',
+    many: 9,
+    long: 0.47,
+    stalk: 0.1,
+    spread: 1.35,
+    edge: oval(0.165, 0.58),
+  },
   // Garlic mustard: triangles with large round teeth
   mustard: {
     set: 'fan',
@@ -411,7 +422,8 @@ export const LEAVES = {
     veins: 4,
     edge: trace('10,0 0,16 5,38 18,46 42,34 68,18 88,6 100,0'),
   },
-  fern: { set: 'fronds', many: 1, long: 1, spread: 0 },
+  // Nineteen leaflets to a side, with teeth, and how far out the longest go
+  fern: { set: 'fronds', many: 19, long: 1, spread: 0.37, teeth: [0, 0.18] },
   ivy: {
     set: 'turns',
     many: 8,
@@ -551,6 +563,58 @@ export const LEAVES = {
     veins: 4,
     edge: trace('14,0 0,14 2,32 17,46 42,45 70,27 88,10 100,0'),
   },
+  // Blue phlox: narrow, two and two up a thin stem
+  phlox: { set: 'fan', many: 2, long: 0.8, stalk: 0.04, spread: 0.55, edge: oval(0.12, 0.38) },
+  // In threes, each round and cut into three again
+  columbine: {
+    set: 'fan',
+    many: 3,
+    long: 0.5,
+    stalk: 0.95,
+    spread: 0.95,
+    turned: 0.12,
+    ...palm(
+      [0.56, 0.6],
+      [
+        [84, 0.66, 27],
+        [40, 0.88, 21],
+        [0, 0.92, 20],
+      ],
+      0.02
+    ),
+  },
+  // Each with a dark blot across the middle of it, as if somebody had put a thumb there
+  jumpseed: {
+    set: 'fan',
+    many: 2,
+    long: 0.84,
+    stalk: 0.08,
+    spread: 0.5,
+    veins: 8,
+    blot: 0.15,
+    edge: trace('0,0 6,7 16,17 32,25 48,26 66,20 82,11 93,4 100,0'),
+  },
+  // White wood aster: hearts with saws round them and a long tip
+  woodAster: {
+    set: 'fan',
+    many: 3,
+    long: 0.55,
+    stalk: 0.75,
+    spread: 0.75,
+    teeth: [13, 0.045],
+    veins: 5,
+    edge: trace('9,0 0,9 1,22 12,32 30,33 50,25 70,13 86,5 100,0'),
+  },
+  goldenAlexanders: {
+    set: 'fan',
+    many: 1,
+    long: 0.98,
+    spread: 0,
+    leaflets: 5,
+    edge: trace('0,0 8,12 22,22 30,20 45,24 52,19 68,18 76,10 90,7 100,0'),
+  },
+  // Christmas fern: whole leaflets, and a narrow frond of them
+  christmasFern: { set: 'fronds', many: 23, long: 1, spread: 0.16, teeth: [0, 0.03] },
 } as const satisfies Record<string, Cut>;
 
 /** Of what is in flower among them, or has gone to seed already. */
@@ -651,6 +715,20 @@ export const FLOWERS = {
   },
   starFlower: { set: 'fan', many: 5, long: 0.24, stalk: 2.5, spread: 0.5, petals: [6, 1, 0.2] },
   violetFlower: { set: 'fan', many: 2, long: 0.24, stalk: 2.7, spread: 0.35, petals: [5, 0.1, 0.24] },
+  // Like small wheels, with a gap between one petal and the next and a dark spot in the middle
+  phloxFlower: { set: 'bunch', many: 9, long: 0.36, spread: 0.36, petals: [5, -0.4, 0.13] },
+  // Lanterns that hang with their five red horns up, and yellow below
+  columbineFlower: {
+    set: 'fan',
+    many: 2,
+    long: 0.24,
+    stalk: 2.9,
+    spread: 0.3,
+    petals: [0, 0, 0.34],
+    edge: trace('0,0 5,20 22,29 44,27 62,17 80,20 97,27 100,20 86,9 78,0'),
+  },
+  // A flat head of small ones, each as fine as a pin
+  alexandersFlower: { set: 'bunch', many: 46, long: 0.1, spread: 0.36, petals: [5, 0.2, 0.3] },
   // What holds each of the umbrellas up
   mayappleStalk: {
     set: 'fan',

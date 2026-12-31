@@ -68,20 +68,24 @@ class Land:
     row: np.ndarray
     col: np.ndarray
     leafy: np.ndarray
-    # Of every square: how high the ground is, how green it is from the air before the leaves are out, and how far it is from the walk and from water
+    # Of every square: how high the ground is, how green it is from the air before the leaves are out, and how far it is from wherever people go, from the walk, from the trail and from water
     ground: np.ndarray
     green: np.ndarray
     from_route: np.ndarray
+    from_walk: np.ndarray
+    from_trail: np.ndarray
     from_water: np.ndarray
     # and whether it is in one of the pools, on the islet, on the Long Meadow, or worn bare
     pool: np.ndarray
     islet: np.ndarray
     meadow: np.ndarray
     bare: np.ndarray
-    # All the paths, and the slabs of the beach
+    # All the paths, and the slabs of the beach. Then those of earth and woodchips
     paved: BaseGeometry
-    # The walk, a point for every meter of it, and four times as many with how high the path is at each
+    trodden: BaseGeometry
+    # The walk and the trail, a point for every meter of each, and four times as many of both with how high the path is there
     route: np.ndarray
+    trail: np.ndarray
     way: np.ndarray
     way_high: np.ndarray
 

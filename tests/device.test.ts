@@ -67,7 +67,7 @@ await test('a page that is left gives back all it had on the device', async () =
 
 await test('the walk goes on from where it was, once', async () => {
   assert.equal(isRestarted(), false);
-  const from = { along: 400, walked: 90 };
+  const from = { way: 1, along: 400, walked: 90 };
   assert.equal(await restart(from), true);
   assert.equal(reloads, 1);
   assert.equal(isRestarted(), true);

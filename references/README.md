@@ -26,6 +26,7 @@ The lidar is from the topobathymetric survey of 2017 by NOAA and the City of New
 | `private/treekeeper` | Every tree round the pool as it was exported, before it was put in `census.json`                | [Prospect Park Alliance](https://prospectparkny.treekeepersoftware.com/)                                                                                            |
 | `private/water`      | How the falls of the park run, and what is wet round them. Its pictures are listed below        | See below                                                                                                                                                           |
 | `private/plants`     | 184 photographs of 48 kinds of plant, taken in and round New York in the first two weeks of May | Those who took them, under open licenses, by way of [iNaturalist](https://www.inaturalist.org). `list.json` there names each of them, with the page and the license |
+| `private/trail`      | The Fallkill Trail and what grows along it. Its pictures are listed below                       | See below                                                                                                                                                           |
 
 ## How the water looks
 
@@ -45,6 +46,29 @@ All of these are in `private/water`.
 - **There is not much of it.** The Fallkill is let in by the city, and does not rise with the rain.
 - **The rock is nearly black** as far up as it is splashed, and pale above that.
 
+## How the trail looks
+
+[A map](trails.svg) of what is built, and of the other trails in the park, is made by `scripts/trails.py`.
+
+The Fallkill Trail was opened on October 25, 2023, after 28 years behind a fence. All of these are in `private/trail`.
+
+| Picture                               | What it shows                                                                                                                                                                          | From                                                                                                                        |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `fallbeauty.jpg`                      | The first bend of it, with the still water and its boulders on the left and the dark rhododendrons on the right                                                                        | Caroline Ourso, for the [Prospect Park Alliance](https://www.prospectpark.org/learn-more/what-we-do/2023-year-in-review/)   |
+| `first.jpg`, `ourso1.png`             | The climb, between slim trunks, on the day it was opened                                                                                                                               | Caroline Ourso, in [Brooklyn Paper](https://www.brooklynpaper.com/new-trail-prospect-park-previously-closed/)               |
+| `visitor.jpg`, `ourso3.png`           | The logs along it, and how they are held                                                                                                                                               | The same                                                                                                                    |
+| `ribbon.jpg`, `ourso2.png`            | Where it leaves the walk                                                                                                                                                               | The same, and the [Prospect Park Alliance](https://www.prospectpark.org/ribbon-cut-on-new-fallkill-trail-in-prospect-park/) |
+| `ppa4.jpg`, `ppa7.jpg`, `dsc0992.jpg` | The Midwood, with the same logs and woodchips, the falls, and the floor of the woods in summer                                                                                         | [Prospect Park Alliance](https://www.prospectpark.org/explore-scenic-trails-in-prospect-park/)                              |
+| `adler1.jpg`, `adler2.jpg`            | The signs that the trails of the park were given in 2025                                                                                                                               | Bess Adler, in [6sqft](https://www.6sqft.com/prospect-park-launches-first-formal-nature-trail-system/)                      |
+| `plants`                              | 101 photographs taken within a few steps of it, in spring. `list.json` there says who took each, when, and how far along the trail, and `sightings.json` has everything that was found | [iNaturalist](https://www.inaturalist.org), under open licenses                                                             |
+
+- **The path is woodchips**, about two steps wide, gold where they are fresh and gray where they are not, with last year's leaves on them.
+- **Logs lie along both sides**, a hand or two thick and as long as they came. Behind each is a split stake with a turn of wire round the two.
+- **The woods are open.** There is a floor of brown leaves with plants a step apart, and many slim trunks with their leaves high up.
+- **Gray boulders** stand in the leaves beside it, spotted with lichen.
+
+What was sown there is of these woods: blue phlox, columbine, golden Alexanders, white wood aster, jumpseed and Christmas fern. They are thickest by the water and grow fewer toward the hilltop.
+
 ## The season
 
 It is the first week of May. In Brooklyn the leaves are then about half grown and still a yellow green, and most of the light comes through them.
@@ -60,24 +84,28 @@ It is the first week of May. In Brooklyn the leaves are then about half grown an
 
 Every kind has leaves, and most have flowers or seed, of a shape of their own in `src/frontends/webgpu/cuts.ts`. Their colors and the way they stand are in `foliage.ts` beside it. This is what to know them by.
 
-| Plant                                | What the photographs show                                                                                                        |
-| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| Red, pin and swamp white oak         | Points a third of the way in, nearly to the rib, or blunt. All three hang with yellow tassels                                    |
-| Tulip tree, sweetgum                 | A leaf that looks cut off at the end, and a star of five points                                                                  |
-| Red and Norway maple                 | Three points and red keys, and five broad ones with yellow flowers                                                               |
-| Elm, hackberry, beech, birch, linden | Rough and in rows with bunches of pale seed, lopsided, silky and pleated, small and three-cornered with catkins, and a heart     |
-| Sycamore, cottonwood, willow         | Late and gray with down beside last year's balls, a triangle with strings of green beads, and narrow leaves with wool            |
-| Ash, locust                          | Leaflets in pairs, pointed on the one and round on the other, both only just open                                                |
-| Black cherry, crabapple              | A white spike, and pink flowers in bunches along the twig                                                                        |
-| Hawthorn, dogwood, blackhaw, jetbead | White bunches, four large white leaves round each head, flat domes, and one flower of four petals on each twig                   |
-| White pine, holly                    | Long needles in soft bundles with pale new shoots, and dark leaves with spines                                                   |
-| Garlic mustard                       | A stem with toothed three-cornered leaves up to the knee, and small white flowers of four petals at the top                      |
-| Wild geranium, bluebells, violets    | Leaves cut in five with flat pink flowers over them, blue bells that hang from the end of a stem, and hearts close to the ground |
-| Mayapple, star-of-Bethlehem          | Umbrellas on stalks, and grassy leaves with white stars                                                                          |
-| Mugwort, goldenrod                   | Both only leaves this early: cut deep and gray on the one, and narrow and all the way up the stem on the other                   |
-| Ostrich fern, ivy                    | A vase of fronds, and last year's dark leaves with pale ones just out                                                            |
-| Bittersweet, porcelain berry         | Round leaves, and cut ones that are pink when they open, heaped over the fences                                                  |
-| Blue flag, spatterdock               | Blades that stand in the shallows with a few flowers, and pads with yellow globes                                                |
+| Plant                                | What the photographs show                                                                                                              |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Red, pin and swamp white oak         | Points a third of the way in, nearly to the rib, or blunt. All three hang with yellow tassels                                          |
+| Tulip tree, sweetgum                 | A leaf that looks cut off at the end, and a star of five points                                                                        |
+| Red and Norway maple                 | Three points and red keys, and five broad ones with yellow flowers                                                                     |
+| Elm, hackberry, beech, birch, linden | Rough and in rows with bunches of pale seed, lopsided, silky and pleated, small and three-cornered with catkins, and a heart           |
+| Sycamore, cottonwood, willow         | Late and gray with down beside last year's balls, a triangle with strings of green beads, and narrow leaves with wool                  |
+| Ash, locust                          | Leaflets in pairs, pointed on the one and round on the other, both only just open                                                      |
+| Black cherry, crabapple              | A white spike, and pink flowers in bunches along the twig                                                                              |
+| Hawthorn, dogwood, blackhaw, jetbead | White bunches, four large white leaves round each head, flat domes, and one flower of four petals on each twig                         |
+| White pine, holly                    | Long needles in soft bundles with pale new shoots, and dark leaves with spines                                                         |
+| Garlic mustard                       | A stem with toothed three-cornered leaves up to the knee, and small white flowers of four petals at the top                            |
+| Wild geranium, bluebells, violets    | Leaves cut in five with flat pink flowers over them, blue bells that hang from the end of a stem, and hearts close to the ground       |
+| Mayapple, star-of-Bethlehem          | Umbrellas on stalks, and grassy leaves with white stars                                                                                |
+| Mugwort, goldenrod                   | Both only leaves this early: cut deep and gray on the one, and narrow and all the way up the stem on the other                         |
+| Ostrich fern, ivy                    | A vase of fronds, and last year's dark leaves with pale ones just out                                                                  |
+| Blue phlox, columbine                | Loose heads of five pale petals on a thin stem, and red lanterns with yellow below that hang over leaves cut in threes                 |
+| Golden Alexanders, white wood aster  | Flat yellow heads as fine as pins, and only leaves this early, hearts with a saw edge                                                  |
+| Jumpseed, Christmas fern             | A dark blot like a thumbprint across each leaf, and narrow fronds of whole leaflets, dark ones from last year with pale ones coming up |
+| Rhododendron                         | Long leathery leaves in wheels at the end of each twig, dark all year. Still in bud                                                    |
+| Bittersweet, porcelain berry         | Round leaves, and cut ones that are pink when they open, heaped over the fences                                                        |
+| Blue flag, spatterdock               | Blades that stand in the shallows with a few flowers, and pads with yellow globes                                                      |
 
 - **Where they grow is from the film** as far as it shows. The wedge between the two paths is fenced, with vines over the rail and weeds as high as it. Both edges of the path are rough there. Further into the woods the fences are clean. The spatterdock begins just beyond the cables at the beach.
 - **There was no photograph of goldenrod.** It is drawn as it is known to look before it flowers.

@@ -2,6 +2,7 @@ import type { Vec3 } from 'math';
 import { holdBreath } from '../stream/breather.ts';
 import { countColumns, readColumns, type Column } from '../stream/columns.ts';
 import { creekProfile } from './creek.ts';
+import { layWay } from './way.ts';
 
 /**
  * What scripts/build.py wrote to land.json. x is to the east, y up and z to the south. What it says of the
@@ -12,6 +13,17 @@ export type Survey = {
   area: { west: number; north: number; columns: number; rows: number; block: number };
   /** A point for every metre of the walk. */
   route: [x: number, z: number][];
+  /**
+   * The trails that leave the walk and come back to it: a point for every metre of each, how far along the walk it
+   * leaves and is back again, and the logs that it is laid between.
+   */
+  trails: {
+    name: string;
+    path: [x: number, z: number][];
+    leaves: number;
+    joins: number;
+    edging: Survey['logs'];
+  }[];
   /** The footbridge, from one end to the other. */
   decks: { width: number; points: Vec3[] }[];
   /** The surface of the stream, from its head to where it runs into the pool, and how far it goes to either side. */
@@ -130,7 +142,7 @@ function readOpening(file: ArrayBuffer, survey: Survey) {
 }
 
 function layMap(survey: Survey, heights: Float32Array<ArrayBuffer>) {
-  const { route, area, decks } = survey;
+  const { route, trails, area, decks } = survey;
   const { west, north, columns, rows } = area;
 
   /** The height of the bare ground. */
@@ -168,50 +180,14 @@ function layMap(survey: Survey, heights: Float32Array<ArrayBuffer>) {
     return groundHeight(x, z);
   }
 
-  const length = route.length - 1;
-
-  /** Where the walk is after so many metres. */
-  function pointAt(along: number): [x: number, z: number] {
-    const s = Math.min(length - 0.001, Math.max(0, along));
-    const i = Math.floor(s);
-    const [ax, az] = route[i]!;
-    const [bx, bz] = route[i + 1]!;
-    return [ax + (bx - ax) * (s - i), az + (bz - az) * (s - i)];
-  }
-
-  /** The yaw that faces along the walk, taken over a few metres so that it turns smoothly. */
-  function yawAt(along: number, over = 2) {
-    const middle = Math.min(length - over, Math.max(over, along));
-    const [ax, az] = pointAt(middle - over);
-    const [bx, bz] = pointAt(middle + over);
-    return Math.atan2(ax - bx, az - bz);
-  }
-
-  /** Which point of the walk is nearest, looking near a guess when there is one, and on which side of it this is. */
-  function nearest(x: number, z: number, guess?: number) {
-    const from = guess === undefined ? 0 : Math.max(0, Math.floor(guess) - 12);
-    const to = guess === undefined ? length : Math.min(length, Math.ceil(guess) + 12);
-    let along = from;
-    let across = Infinity;
-    let isLeft = false;
-    for (let i = from; i < to; i++) {
-      const [ax, az] = route[i]!;
-      const [bx, bz] = route[i + 1]!;
-      const dx = bx - ax;
-      const dz = bz - az;
-      const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
-      const away = Math.hypot(x - ax - dx * t, z - az - dz * t);
-      if (away < across) {
-        across = away;
-        along = i + t;
-        isLeft = (x - ax - dx * t) * dz > (z - az - dz * t) * dx;
-      }
-    }
-    return { along, across, isLeft };
-  }
+  // The walk is the first of them
+  const ways = [route, ...trails.map(({ path }) => path)].map(layWay);
+  const { length, pointAt, yawAt, nearest } = ways[0]!;
 
   return {
     ...survey,
+    /** Everywhere that people go along: the walk, and then each of the trails. The rest of this is of the walk. */
+    ways,
     length,
     heights,
     /**

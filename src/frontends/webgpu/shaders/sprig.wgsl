@@ -24,11 +24,11 @@ struct Sheet {
   veins: f32,
   leaflets: f32,
   turned: f32,
-  // A number of its own, whether the teeth have teeth, and how wide a leaf is next to its length
+  // A number of its own, whether the teeth have teeth, how wide a leaf is next to its length, and the blot on it
   seed: f32,
   twice: f32,
   wide: f32,
-  spare: f32,
+  blot: f32,
   // Where all its ribs start, if they do, and the angle between them
   heart: f32,
   apart: f32,
@@ -269,6 +269,7 @@ fn partsAt(p: vec2f, it: Sheet, pixel: f32) -> vec4f {
         if (length((q - eye) * vec2f(1.0, 1.6)) < it.eye * 0.6) { other = 1.0; }
       } else if (it.leaflets == 0.0 && it.teeth < 40.0) { rib = veinAt(q, it, pixel / part.long * 0.6); }
       if (fract(next * 13.0) < it.turned) { other = 1.0; }
+      if (it.blot > 0.0 && abs(q.x - 0.52 + 0.7 * abs(q.y)) < it.blot * (1.0 + 0.5 * (own - 0.5)) && abs(q.y) < 0.38 * it.wide) { other = 1.0; }
     }
     let here = smoothstep(-0.5, 0.5, inside / max(pixel, 0.002));
     if (here > 0.4) {
@@ -358,17 +359,18 @@ fn tasselAt(p: vec2f, seed: f32, pixel: f32) -> vec4f {
 }
 
 /** One frond of a fern: a rib, and to either side of it leaflets with teeth, shorter and shorter toward the tip. */
-fn frondAt(p: vec2f, seed: f32, pixel: f32) -> vec4f {
+fn frondAt(p: vec2f, it: Sheet, pixel: f32) -> vec4f {
+  let seed = fract(it.seed * 0.381);
   let bow = 0.10 * (seed - 0.5) * p.x * p.x;
   let y = p.y - bow;
   let up = abs(y);
-  let long = 0.37 * pow(max(1.0 - p.x, 0.0), 0.85) * smoothstep(0.02, 0.30, p.x);
-  let row = p.x * 19.0 - up * 5.0 + step(0.0, y) * 0.5;
+  let long = it.spread * pow(max(1.0 - p.x, 0.0), 0.85) * smoothstep(0.02, 0.30, p.x);
+  let row = p.x * it.many - up * 5.0 + step(0.0, y) * 0.5;
   let s = up / max(long, 0.001);
   let own = hash1(u32(floor(row) + 40.0) + u32(seed * 4096.0));
-  let teeth = 0.82 + 0.18 * cos(up * 190.0);
+  let teeth = 1.0 - it.deep + it.deep * cos(up * 190.0);
   let half = 0.43 * (1.0 - s * s) * teeth;
-  let inside = (half - abs(fract(row) - 0.5)) / 19.0;
+  let inside = (half - abs(fract(row) - 0.5)) / it.many;
   let leaflet = smoothstep(-0.5, 0.5, inside / max(pixel, 0.003)) * step(s, 1.0) * step(0.06, p.x);
   let stem = 1.0 - smoothstep(0.0, max(pixel, 0.004), up - 0.009 * (1.0 - 0.7 * p.x));
   let blot = 1.0 - smoothstep(-0.02, 0.04, up - long * 0.92);

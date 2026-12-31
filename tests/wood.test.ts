@@ -33,7 +33,7 @@ function bend(limbs: readonly Limb[]) {
   return { words, owners };
 }
 
-/** The wood that is near enough to the walk to be looked at. */
+/** The wood that is near enough to the walk or the trail to be looked at. */
 async function readNearWood() {
   const land = await readLand();
   const { limbs } = await readTrees(land);
@@ -46,7 +46,9 @@ async function readNearWood() {
     tip: tip[i]! / 1000,
     kind: kind[i]!,
     tree: tree[i]!,
-  })).filter(({ from: [x, , z] }) => land.nearest(west + x, north + z).across < 25);
+  })).filter(({ from: [x, , z] }) =>
+    land.ways.some((way) => way.nearest(west + x, north + z).across < 25)
+  );
 }
 
 /** Whether a length begins where the one before it ends. */
@@ -106,7 +108,7 @@ await test('a bough sets out along the one it grows on, thicker than it goes on'
 await test('a tree seldom parts into more than two at one place', async () => {
   const limbs = await readNearWood();
   // White pines have their boughs in tiers, and bushes come up as many stems
-  const apart = ['whitePine', 'spicebush', 'viburnum', 'jetbead'];
+  const apart = ['whitePine', 'spicebush', 'viburnum', 'jetbead', 'rhododendron'];
   const starts = limbs.filter(
     (limb, i) => !goesOn(limbs[i - 1], limb) && !apart.includes(SPECIES[limb.kind]!)
   );

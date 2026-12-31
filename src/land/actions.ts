@@ -4,7 +4,7 @@ import { BlocksView, BoxCollider, MeshCollider } from '../physics/traits.ts';
 import { Transform } from '../spatial/traits.ts';
 import type { Spells } from '../stream/breather.ts';
 import { findOpening, type LandMap, type WholeLand } from './load.ts';
-import { createWayBack, markWithin, soundWater, traceShore } from './roam.ts';
+import { createWaysBack, markWithin, soundWater, traceShore } from './roam.ts';
 import { Homeward, IsEdge, Land } from './traits.ts';
 
 /** How far past where anyone can go there is still something to stand on, and to bump into. */
@@ -22,6 +22,9 @@ const BENCH = { at: [-0.65, 0, 0.65], radius: 0.34 };
 const BASKET = 0.32;
 /** How high a log is to whoever would climb over it. */
 const LOG_HEIGHT = 0.7;
+/** How far from the middle of the walk whatever stands by it has to be, or it is not in the way, and of a trail. */
+const ROOM = 1.2;
+const TRAIL_ROOM = 0.9;
 /** How far in from where the ground stops nobody gets any further, and how high and deep that goes. */
 const EDGE = 1;
 const EDGE_HEIGHT = 60;
@@ -151,7 +154,7 @@ export function* settle(
       walls.push([points[i]!, points[i + 1]!]);
     }
   }
-  for (const [ax, ay, az, bx, by, bz] of land.logs) {
+  for (const [ax, ay, az, bx, by, bz] of [...land.logs, ...land.trails.flatMap((it) => it.edging)]) {
     if (!isNear(ax, az)) continue;
     const [a, b]: Vec3[] = [
       [ax, ay - LOG_HEIGHT / 2, az],
@@ -175,7 +178,9 @@ export function* settle(
   yield;
   // Some trees lean over the path, and what the lidar took for the middle of one is in the way
   const standing = [...trunks, ...listObstacles(land)].filter(
-    ([x, z, radius]) => isNear(x, z) && land.nearest(x, z).across >= 1.2 + radius
+    ([x, z, radius]) =>
+      isNear(x, z) &&
+      land.ways.every((way, n) => way.nearest(x, z).across >= (n ? TRAIL_ROOM : ROOM) + radius)
   );
   for (const [n, [x, z, radius]] of standing.entries()) {
     if (n % THINGS === 0) yield;
@@ -185,7 +190,7 @@ export function* settle(
     );
   }
   yield;
-  world.add(Homeward({ wayBack: yield* createWayBack(land, within, depths, standing, walls) }));
+  world.add(Homeward({ waysBack: yield* createWaysBack(land, within, depths, standing, walls) }));
   world.query(IsEdge).destroyAll();
 }
 

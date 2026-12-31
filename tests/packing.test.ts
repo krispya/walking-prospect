@@ -172,5 +172,6 @@ await test('a phone has little to download before the child is there, and before
   const later = zipped(land(['leaves-far.bin', 'limbs-far.bin', 'tone.webp']));
   assert.ok(first < 150, `${first.toFixed(0)} KB before the child is there`);
   assert.ok(lines < 700, `${lines.toFixed(0)} KB while the paper is white`);
-  assert.ok(later < 1150, `${later.toFixed(0)} KB while it is drawn`);
+  // With the woods on either side of the trail as finely told as those by the walk
+  assert.ok(later < 1400, `${later.toFixed(0)} KB while it is drawn`);
 });

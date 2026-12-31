@@ -15,7 +15,7 @@ fn press(@builtin(global_invocation_id) id: vec3u) {
   var out: vec4f;
   switch u32(it.placed) {
     case NEEDLES: { out = needlesAt(p, seed, pixel); }
-    case FRONDS: { out = frondAt(p, seed, pixel); }
+    case FRONDS: { out = frondAt(p, it, pixel); }
     case TASSEL: { out = tasselAt(p, seed, pixel); }
     case TUFT: { out = tuftAt(uv, u32(it.seed) * 977u, pixel); }
     default: { out = partsAt(p, it, pixel); }

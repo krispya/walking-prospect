@@ -40,19 +40,20 @@ const field = (words: ArrayLike<number>, stride: number, at: number, coarser = (
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const over = (step: number) => (v: number) => Math.round(v / step);
 
+/** A point for every three metres of all that anyone walks along. */
+const ways = [survey.route, ...survey.trails.map(({ path }) => path)].flatMap((path) =>
+  path.filter((_, i) => i % 3 === 0)
+);
 /**
- * How far a place is from the walk, in meters. Nobody gets far from it, so what is a long way off need not be
- * told as finely.
+ * How far a place is from the walk or a trail, in meters. Nobody gets far from them, so what is a long way off
+ * need not be told as finely.
  */
-function awayFromWalk(x: number, z: number) {
+function awayFromWays(x: number, z: number) {
   let least = Infinity;
-  for (let i = 0; i < survey.route.length; i += 3) {
-    const [a, b] = survey.route[i]!;
-    least = Math.min(least, (a - x) ** 2 + (b - z) ** 2);
-  }
+  for (const [a, b] of ways) least = Math.min(least, (a - x) ** 2 + (b - z) ** 2);
   return Math.sqrt(least);
 }
-/** Picks what will do so far from the walk. Each choice but the last goes with how far it is good for. */
+/** Picks what will do so far from them. Each choice but the last goes with how far it is good for. */
 function byDistance(away: number, choices: readonly (readonly [value: number, reach?: number])[]) {
   return choices.find(([, reach = Infinity]) => away < reach)![0];
 }
@@ -216,7 +217,7 @@ const plain: Plan['guesses'] = [['none'], ['before', 1]];
 {
   const heights = Array.from(new Uint16Array(read('land/ground.bin')), (v, i) => {
     const [x, z] = [survey.area.west + (i % columns), survey.area.north + Math.floor(i / columns)];
-    return snap(Math.round(v / 2), byDistance(awayFromWalk(x, z), [[1, 45], [4, 90], [10]]));
+    return snap(Math.round(v / 2), byDistance(awayFromWays(x, z), [[1, 45], [4, 90], [10]]));
   });
   save('land/ground.bin', [{ values: heights, bytes: 2, guesses: [['around', columns]] }]);
   const { i, j, wide, deep } = findOpening(survey);
@@ -241,7 +242,7 @@ const cover = new Uint8Array(read('land/cover.bin'));
 const wide = (columns - 1) * 2;
 /** How finely each is told, by how far off it is. */
 const farOff = (wide: number, apart: number) => (i: number) =>
-  awayFromWalk(
+  awayFromWays(
     survey.area.west + ((i % wide) + 0.5) * apart,
     survey.area.north + (Math.floor(i / wide) + 0.5) * apart
   );
@@ -293,7 +294,7 @@ save(
   const sort = sortByPlace(planting.leaves, place, tree);
   const level = (v: number) => Math.round((v * 31) / 255);
   const away = place[0]!.map((x, i) =>
-    awayFromWalk(survey.area.west + x / 16, survey.area.north + place[2]![i]! / 16)
+    awayFromWays(survey.area.west + x / 16, survey.area.north + place[2]![i]! / 16)
   );
   const coarser = (values: number[]) =>
     values.map((v, i) => snapTo(v, 31, byDistance(away[i]!, [[32, 15], [11, 45], [7, 100], [5]])));
@@ -355,7 +356,7 @@ save(
   for (const ends of [from!, to!]) {
     for (const i of foot!.keys()) {
       const [x, y, z] = ends.map((axis) => axis[i]!) as [number, number, number];
-      const away = awayFromWalk(survey.area.west + x / 32, survey.area.north + z / 32);
+      const away = awayFromWays(survey.area.west + x / 32, survey.area.north + z / 32);
       for (const [k, v] of [x, y, z].entries())
         ends[k]![i] = snap(v, byDistance(away, [[1, 30], [2, 70], [4]]));
       const girths = ends === from ? foot! : tip!;

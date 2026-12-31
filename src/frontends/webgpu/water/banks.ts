@@ -57,7 +57,7 @@ export function layBanks(land: WholeLand) {
       const steps = Math.ceil(Math.hypot(bx - ax, bz - az));
       for (let step = 0; step < steps; step++) {
         const [x, z] = [ax + ((bx - ax) * step) / steps, az + ((bz - az) * step) / steps];
-        if (land.nearest(x, z).across < SEEN) mark(x, z, REACH.pool);
+        if (land.ways.some((way) => way.nearest(x, z).across < SEEN)) mark(x, z, REACH.pool);
       }
     }
   }

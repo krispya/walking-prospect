@@ -177,7 +177,7 @@ fn poolAt(cover: vec3f, broad: f32, mid: f32) -> f32 {
   let slab = smoothstep(-0.03, 0.03, cover.z);
   let road = smoothstep(-0.03, 0.03, cover.y);
   // Woodchips drink most of it. Old asphalt has sunk in places, and the slabs are worn into hollows
-  let onTrail = trail * smoothstep(0.66, 0.72, broad * 0.7 + 0.3 * mid);
+  let onTrail = trail * smoothstep(0.73, 0.79, broad * 0.7 + 0.3 * mid);
   let onSlab = slab * smoothstep(0.56, 0.64, broad * 0.5 + 0.5 * mid);
   let onRoad = road * smoothstep(0.62, 0.665, broad * 0.75 + 0.25 * mid);
   return max(max(onTrail * (1.0 - slab), onSlab) * (1.0 - road), onRoad);

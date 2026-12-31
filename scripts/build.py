@@ -17,6 +17,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage as nd
+from scipy.spatial import cKDTree
 from shapely import STRtree, contains_xy, prepare
 from shapely import points as points_at
 from shapely.geometry import LineString, Point, Polygon
@@ -58,11 +59,26 @@ def middles():
     return WEST + (xx + 0.5) * CELL, NORTH - (yy + 0.5) * CELL
 
 
+def how_far(points):
+    """How far every square is from a line of points."""
+    on = np.zeros((ROWS, COLS), bool)
+    on[cells(*np.asarray(points).T)] = True
+    return nd.distance_transform_edt(~on) * CELL
+
+
+ways = survey.ways()
 route = curve(place.ROUTE, 1.0)
-print(f"The walk is {len(route)} m")
-on_route = np.zeros((ROWS, COLS), bool)
-on_route[cells(*route.T)] = True
-from_route = nd.distance_transform_edt(~on_route) * CELL
+# The trail from where it leaves the walk, and on from the end of it to the walk again, which makes a loop of it
+climb = next(p for number, _, p in ways if number == place.FALLKILL_TRAIL)
+walk = LineString(route)
+leaves_at, joins_at = (walk.project(Point(p)) for p in (climb[0], place.MEADOW_PATH[-1]))
+end = walk.interpolate(joins_at + 4)
+loop = curve([walk.interpolate(leaves_at).coords[0], *climb[1:-1], *place.MEADOW_PATH, end.coords[0]], 1.0)
+joins_at = walk.project(Point(loop[-1]))
+chips = LineString(loop[:round(LineString(loop).project(Point(climb[-1])))])
+print(f"The walk is {len(route)} m, and the trail {len(loop)} m, {chips.length:.0f} of them on woodchips. It leaves the walk at {leaves_at:.0f} m and is back on it at {joins_at:.0f} m")
+from_walk, from_trail = how_far(route), how_far(loop)
+from_route = np.minimum(from_walk, from_trail)
 
 # ---- The ground, as it was measured
 
@@ -82,7 +98,6 @@ measured = ground.copy()
 
 # ---- What is laid on it
 
-ways = survey.ways()
 bridge = LineString(place.BRIDGE).buffer(place.BRIDGE_WIDTH / 2, cap_style="flat")
 HALVES = {"pedestrian": 4.6, "footway": place.HALF_WIDE, "service": 1.9, "bridleway": 1.8, "path": 0.8, "steps": 1.4}
 asphalt, trails = [place.JUNCTION, place.FORK], []
@@ -91,10 +106,10 @@ for number, t, p in ways:
     if way not in HALVES or len(p) < 2 or t.get("bridge") or number in (1562235040, 1446184618):
         continue
     line = LineString(p)
-    near_walk = line.distance(LineString(route)) < 3
+    near_walk = line.distance(walk) < 3
     half = place.HALF_SHORE if near_walk and way == "footway" else HALVES[way]
     if t.get("surface") in ("woodchips", "dirt", "mud", "gravel", "fine_gravel", "grass"):
-        trails.append(LineString(curve(p, 1.0)).buffer(place.CHIPS_HALF if t.get("surface") == "woodchips" else half) if len(p) > 2 else line.buffer(half))
+        trails.append(chips.buffer(place.CHIPS_HALF) if number == place.FALLKILL_TRAIL else LineString(curve(p, 1.0)).buffer(place.CHIPS_HALF if t.get("surface") == "woodchips" else half) if len(p) > 2 else line.buffer(half))
     else:
         asphalt.append((LineString(curve(p, 1.0)) if len(p) > 2 else line).difference(place.TRACED).buffer(half))
 # The walk itself is where the photograph has it, from where the tracing ends to the fork
@@ -136,7 +151,7 @@ stream[:, 2] = np.minimum.accumulate(stream[:, 2])
 away, level, wide = np.full((ROWS, COLS), 99.0), np.zeros((ROWS, COLS)), np.ones((ROWS, COLS))
 for a, b, h, w in curve(place.STREAM, 0.4):
     r, c = cells(a, b)
-    s = (slice(max(0, r - 12), r + 13), slice(max(0, c - 12), c + 13))
+    s = (slice(max(0, r - 16), r + 17), slice(max(0, c - 16), c + 17))
     d = np.hypot(at_x[s] - a, at_y[s] - b)
     closer = d < away[s]
     away[s] = np.where(closer, d, away[s])
@@ -147,6 +162,13 @@ bank = np.maximum(ground, level + 0.06 + 0.16 * (away - wide).clip(0, 2))
 near_stream = (away < wide + 2.2) & ~in_pool & ~road
 ground = np.where(in_stream & ~in_pool, np.minimum(bed, ground), np.where(near_stream & (away < 90), bank * (1 - ((away - wide) / 2.2).clip(0, 1)) + ground * ((away - wide) / 2.2).clip(0, 1), ground))
 ground = np.where((away < 6) & ~in_pool, nd.gaussian_filter(ground, 0.7), ground)
+# Whoever laid the trail took off the high side of it and put that on the low side, so that it does not lean
+tread = np.array(loop[:round(chips.length)])
+tread_high = nd.gaussian_filter1d(ground[cells(*tread.T)], 2.0, mode="nearest")
+rr, cc = np.nonzero((from_trail < 3.5) & ~road & ~in_stream & ~in_pool)
+off, k = cKDTree(tread).query(np.stack([at_x[rr, cc], at_y[rr, cc]], 1))
+share = 0.85 * (1 - ((off - 1.0) / 1.6).clip(0, 1)) ** 2 * (3 - 2 * (1 - ((off - 1.0) / 1.6).clip(0, 1)))
+ground[rr, cc] += (tread_high[k] - ground[rr, cc]) * share
 bed_of = in_pool | in_stream
 height_at = lambda x, y: ground[cells(x, y)]
 from_water = nd.distance_transform_edt(~bed_of) * CELL
@@ -191,8 +213,8 @@ leafy[low[contains_xy(bridge.buffer(0.6), x[low], y[low])]] = False
 
 # ---- What grows on it
 
-# The walk, four points to the meter, and how high the path is, which between the ends of the bridge is not the ground
-way = np.concatenate([np.linspace(a, b, 5)[:-1] for a, b in zip(route[:-1], route[1:])])
+# The walk and the trail, four points to the meter, and how high the path is, which between the ends of the bridge is not the ground
+way = np.concatenate([np.linspace(a, b, 5)[:-1] for line in (route, loop) for a, b in zip(line[:-1], line[1:])])
 landings = [max(float(height_at(*p)), place.FALLKILL_LEVEL + place.BRIDGE_CLEAR - 0.2) for p in place.BRIDGE]
 arch = lambda t: landings[0] + (landings[1] - landings[0]) * t + place.CAMBER * 4 * t * (1 - t)
 over = LineString(place.BRIDGE)
@@ -200,8 +222,8 @@ across = np.array([over.project(Point(p), normalized=True) for p in way])
 on_bridge = (across > 0) & (across < 1)
 way_high = np.where(on_bridge, arch(across), height_at(way[:, 0], way[:, 1]))
 
-land = Land(x=x, y=y, tall=tall, row=row, col=col, leafy=leafy, ground=ground, green=green, from_route=from_route, from_water=from_water, pool=bed_of, islet=drawn([islet]),
-            meadow=drawn([place.MEADOW, *place.LAWNS]), bare=worn | trail, paved=paved, route=route, way=way, way_high=way_high)
+land = Land(x=x, y=y, tall=tall, row=row, col=col, leafy=leafy, ground=ground, green=green, from_route=from_route, from_walk=from_walk, from_trail=from_trail, from_water=from_water, pool=bed_of, islet=drawn([islet]),
+            meadow=drawn([place.MEADOW, *place.LAWNS]), bare=worn | trail, paved=paved, trodden=trails, route=route, trail=loop, way=way, way_high=way_high)
 planting = plant(land, rng)
 print(len(planting.limbs), "limbs, and", planting.loose, "clumps that nothing held")
 
@@ -249,25 +271,35 @@ sward = np.maximum(lawn * (0.62 + 0.38 * grown) + trodden * (0.36 + 0.56 * grown
 (RAW / "damp.bin").write_bytes(np.round(np.stack([halved(v[..., None])[..., 0] for v in (lush, shaded, sward)], -1) * 255).clip(0, 255).astype(np.uint8).tobytes())
 Image.fromarray(np.round(tone * 255).astype(np.uint8)).save(OUT / "tone.webp", quality=80, method=6)
 
+# What the trail is laid between, once it is known where the trees stand
+stands = [(t["x"], t["y"], t.get("thick", 0.015 * t["H"]) + 0.04) for t in planting.trees.values() if t["H"] > 3 and t["away"] < 40 and t["clumps"]]
+trailside = [(*(round(float(v), 2) for v in place.beside(chips, s, out)), across_, high, turn) for s, out, across_, high, turn in place.TRAILSIDE]
+edging = place.edging(chips, stands, trailside)
+off_limits = unary_union([paved.buffer(0.3), trails, LineString([p[:2] for p in place.STREAM]).buffer(5.5), place.POOL, *(LineString(line).buffer(0.3) for line in place.FENCES), *(Point(a, b).buffer(across_ / 2) for a, b, across_, *_ in place.BOULDERS + place.falls() + trailside), *(LineString(log[:2]) for log in place.LOGS)])
+logs = place.LOGS + place.windfall(chips, stands, off_limits)
+print(len(edging), "logs along the trail, and", len(logs), "that lie about")
 fences = [("mesh", line) for line in place.FENCES] + [("cable", line) for line in place.CABLES]
-crowded = [(round(a), round(b)) for kind_, line in fences if kind_ == "mesh" for a, b in LineString(line).segmentize(0.5).coords if LineString(route).distance(Point(a, b)) < 1.7]
+crowded = [(round(a), round(b)) for kind_, line in fences if kind_ == "mesh" for a, b in LineString(line).segmentize(0.5).coords if walk.distance(Point(a, b)) < 1.7 or chips.distance(Point(a, b)) < 1.3]
 assert not crowded, f"a fence stands in the way at {crowded}"
-crowded = [(a, b) for a, b, wide in [(*at, 0.6) for at in place.BASKETS] + [(a, b, 0.6) for a, b, _ in place.BENCHES] + [(a, b, across) for a, b, across, *_ in place.BOULDERS] if LineString(route).distance(Point(a, b)) - wide / 2 < 1.2]
+crowded = [(a, b) for a, b, wide in [(*at, 0.6) for at in place.BASKETS] + [(a, b, 0.6) for a, b, _ in place.BENCHES] + [(a, b, across) for a, b, across, *_ in place.BOULDERS + trailside] if min(walk.distance(Point(a, b)), chips.distance(Point(a, b)) + 0.15) - wide / 2 < 1.2]
 assert not crowded, f"there is something in the way at {crowded}"
+crowded = [(round(a), round(b)) for a, b, r in stands if LineString(loop).distance(Point(a, b)) < 0.95 + r]
+assert not crowded, f"trees stand in the trail at {crowded}"
 stumps = [tree for tree in survey.census() if tree.get("stump") and tree["thick"]]
 on_map = lambda line: [(round(float(a), 2), round(-float(b), 2)) for a, b in line]
 rings = [part for part in getattr(pools, "geoms", [pools])]
 (OUT / "land.json").write_text(json.dumps(dict(
     area=dict(west=WEST, north=-NORTH, columns=len(grid_x), rows=len(grid_y), block=BLOCK),
     route=on_map(route),
+    trails=[dict(name="Fallkill Trail", path=on_map(loop), leaves=round(leaves_at, 1), joins=round(joins_at, 1), edging=[(*on_ground(*a, thick * 0.55), *on_ground(*b, thick * 0.55), thick) for a, b, thick in edging])],
     decks=[dict(width=place.BRIDGE_WIDTH, points=[game(*(np.array(place.BRIDGE[0]) * (1 - t) + np.array(place.BRIDGE[1]) * t), arch(t)) for t in np.linspace(0, 1, 9)])],
     creek=[(*game(a, b, h), round(float(w), 2)) for a, b, h, w in stream],
     pools=[dict(level=round(place.POOL_LEVEL - BASE, 3), shore=on_map(part.exterior.coords[:-1]), islets=[on_map(hole.coords[:-1]) for hole in part.interiors]) for part in rings if part.area > 40],
     fences=[dict(kind=name, points=[(x, max(y, round(place.POOL_LEVEL - BASE, 3)) if name == "cable" else y, z) for x, y, z in (on_ground(a, b) for a, b in LineString(line).segmentize(2.2).coords)]) for name, line in fences],
     benches=[(*on_ground(a, b), round(math.radians(turn), 3)) for a, b, turn in place.BENCHES],
     baskets=[on_ground(a, b) for a, b in place.BASKETS],
-    boulders=[(*on_ground(a, b), across_, high, round(math.radians(turn), 3)) for a, b, across_, high, turn in place.BOULDERS + place.falls()],
-    logs=[(*on_ground(*a, thick * 0.7), *on_ground(*b, thick * 0.7), thick) for a, b, thick in place.LOGS],
+    boulders=[(*on_ground(a, b), across_, high, round(math.radians(turn), 3)) for a, b, across_, high, turn in place.BOULDERS + trailside + place.falls()],
+    logs=[(*on_ground(*a, thick * 0.7), *on_ground(*b, thick * 0.7), thick) for a, b, thick in logs],
     stumps=[(*on_ground(tree["x"], tree["y"]), round(tree["thick"] / 200, 2)) for tree in stumps],
     trunks=trunks(planting),
     leaves=leaf_blocks, limbs=limb_blocks), separators=(",", ":")))
@@ -294,8 +326,11 @@ if len(sys.argv) > 1:
             pen.ellipse((a - 5, b - 5, a + 5, b + 5), fill=COLORS[t["name"]])
     for name, line in fences:
         pen.line([at(*p) for p in line], fill=(20, 20, 20) if name == "mesh" else (240, 240, 255), width=3)
-    for a, b, across_, *_ in place.BOULDERS + place.falls():
+    for a, b, across_, *_ in place.BOULDERS + trailside + place.falls():
         a, b = at(a, b)
         pen.ellipse((a - across_ * 4, b - across_ * 4, a + across_ * 4, b + across_ * 4), fill=(170, 170, 175), outline=(60, 60, 60))
+    for a, b, thick in edging + logs:
+        pen.line([at(*a), at(*b)], fill=(120, 80, 50), width=max(3, round(thick * 16)))
     pen.line([at(*p) for p in route], fill=(255, 30, 30), width=3)
+    pen.line([at(*p) for p in loop], fill=(255, 200, 30), width=2)
     image.save(sys.argv[1])

@@ -168,6 +168,10 @@ class Boughs:
         return kept
 
 
+# How high leaves are that do not stand on the ground, and how far from any wood they can be. In step with twigs.ts
+OVERHEAD, TWIG = 2.6, 3.4
+
+
 def grow_wood(grove, clumps):
     """The limbs of every tree, and the leaves in the order of their trees, with which of them are held."""
     trees = grove.trees
@@ -197,4 +201,12 @@ def grow_wood(grove, clumps):
     limbs, lost = growth.confine(limbs, clumps[held, :3], np.array([id(trees[int(k)]) for k in clumps[held, 8]]))
     kept[held[lost]] = False
     assert not growth.strays(limbs), "some wood is further out than its plant may go"
+    # What is over people's heads and still further from its own wood than a twig goes would hang in the air
+    own = {}
+    for a, b, _, _, tree in limbs:
+        own.setdefault(id(tree), []).append(np.linspace(a, b, 2 + int(math.dist(a, b) / 0.5)))
+    for (k, tree), a, b in zip(sorted(trees.items()), starts, ends):
+        up = a + np.flatnonzero(clumps[a:b, 9] > OVERHEAD)
+        if len(up) and tree["away"] < 45 and tree["name"] not in HERBS:
+            kept[up] &= cKDTree(np.concatenate(own[id(tree)])).query(clumps[up, :3])[0] < TWIG if id(tree) in own else False
     return limbs, clumps, kept

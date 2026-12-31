@@ -148,6 +148,47 @@ fn litterAt(p: vec2f, much: f32, rough: f32, footprint: f32) -> vec3f {
 }
 
 /**
+ * Woodchips, as they come from the machine that trees are fed to: slivers as long as a finger, pale and orange
+ * where they are fresh and gray where they have been out all winter, every way up. Much is how many of them
+ * there still are over the earth.
+ */
+fn chipsAt(p: vec2f, much: f32, rough: f32, footprint: f32) -> vec3f {
+  var color = mix(srgb(0.20, 0.145, 0.10), srgb(0.36, 0.265, 0.18), rough);
+  // From too far off to tell them apart there are still lighter and darker places, where they lie one way or the other
+  let mottled = saturate(rough + 0.7 * (noise(p * 17.0) - 0.5) + 0.5 * (noise(p * 41.0 + 9.0) - 0.5));
+  let far = mix(mix(srgb(0.27, 0.205, 0.15), srgb(0.40, 0.32, 0.24), mottled), mix(srgb(0.36, 0.27, 0.185), srgb(0.68, 0.545, 0.39), mottled), much);
+  for (var i = 0; i < 5; i++) {
+    let wide = 0.105 - 0.013 * f32(i);
+    let clear = 1.0 - smoothstep(0.14, 0.42, footprint / wide);
+    if (clear <= 0.0) { break; }
+    let slant = 0.4 + 1.3 * f32(i);
+    let q = strewn(vec2f(p.x * cos(slant) - p.y * sin(slant), p.x * sin(slant) + p.y * cos(slant)) / wide + f32(i) * 3.9);
+    let cell = vec2i(floor(q)) + i * 223;
+    if (hashCell(cell.x + 61, cell.y) > 0.35 + 0.6 * much) { continue; }
+    let turn = hashCell(cell.x + 31, cell.y) * TAU;
+    let own = hashCell(cell.x + 5, cell.y + 9);
+    let o = fract(q) - 0.5 - (vec2f(hashCell(cell.x, cell.y + 57), hashCell(cell.x + 77, cell.y)) - 0.5) * 0.3;
+    let chip = vec2f(cos(turn) * o.x + sin(turn) * o.y, cos(turn) * o.y - sin(turn) * o.x);
+    // Split along the grain, and broken across it at a slant
+    let long = mix(0.22, 0.46, own);
+    let half = mix(0.075, 0.17, hashCell(cell.x + 43, cell.y + 3)) * (1.0 - 0.5 * smoothstep(0.0, long, abs(chip.x)) * own);
+    let inside = min(long - abs(chip.x + chip.y * (own - 0.5) * 1.6), half - abs(chip.y));
+    let soft = max(footprint / wide, 0.012);
+    let cover = smoothstep(-soft, soft, inside) * clear;
+    if (cover <= 0.0) { continue; }
+    let age = hashCell(cell.x + 23, cell.y + 9);
+    var one = mix(srgb(0.80, 0.645, 0.43), srgb(0.60, 0.40, 0.235), smoothstep(0.15, 0.6, age));
+    one = mix(one, srgb(0.50, 0.44, 0.365), smoothstep(0.70, 0.85, age));
+    one *= 0.86 + 0.22 * noise(vec2f(chip.y * 60.0, own * 40.0 + chip.x * 3.0));
+    // One long side of it is up, and has the sky
+    one *= 1.0 + 1.5 * chip.y * (hashCell(cell.x + 13, cell.y + 2) - 0.35);
+    color *= 1.0 - 0.5 * clear * smoothstep(-0.09, 0.0, inside);
+    color = mix(color, one, cover);
+  }
+  return mix(far, color, 1.0 - smoothstep(0.012, 0.045, footprint));
+}
+
+/**
  * What the wind and the rain bring down on the paths in May: catkins of the oaks, the winged seeds of the
  * maples, bud scales, twigs, and an old leaf here and there. Much is how likely something is to lie on a
  * hand's breadth of ground.
@@ -286,9 +327,8 @@ fn layGround(p: vec3f, n: vec3f, away: f32, footprint: f32) -> Ground {
   let water = poolAt(cover.xyz, broad, mid);
   // Woodchips over the path into the woods, and earth where they are worn through
   if (trail > 0.0) {
-    let chips = mix(srgb(0.33, 0.24, 0.17), srgb(0.55, 0.43, 0.31), rough * 0.7 + 0.3 * fine);
-    var laid = chips * (1.0 + 0.5 * stones(p.xz * vec2f(1.0, 1.6), 0.05, 0.85, footprint) + 0.4 * stones(p.zx * vec2f(1.0, 1.7) + 3.1, 0.034, 0.85, footprint));
-    laid = mix(laid, mix(srgb(0.25, 0.185, 0.13), srgb(0.40, 0.31, 0.22), rough), smoothstep(0.46, 0.62, mid * 0.6 + 0.4 * broad + 0.12 * saturate(cover.x)));
+    let worn = smoothstep(0.50, 0.68, mid * 0.6 + 0.4 * broad + 0.12 * saturate(cover.x));
+    let laid = chipsAt(p.xz, 1.0 - 0.6 * worn, rough, footprint);
     color = mix(color, laid, trail);
     id = mix(id, 0.0, trail);
   }
@@ -335,7 +375,7 @@ fn layGround(p: vec3f, n: vec3f, away: f32, footprint: f32) -> Ground {
   let made = max(trail, max(slab, road));
   // Feet keep the middle of a path clear. What comes down gathers along its edges, in drifts, thickest
   // under the trees.
-  let strewn_ = 0.035 + 0.13 * shade + (0.10 + 0.55 * shade) * exp(-pow((inside - 0.05) / 0.30, 2.0));
+  let strewn_ = 0.035 + 0.13 * shade + 0.14 * trail + (0.10 + 0.55 * shade) * exp(-pow((inside - 0.05) / 0.30, 2.0));
   let drift = smoothstep(0.30, 0.68, 0.5 * mid + 0.5 * broad + 0.22 * shade);
   let litter = fallen(p.xz, saturate(strewn_ * mix(0.35, 1.15, drift)) * made * (1.0 - 0.6 * water), footprint);
   color = mix(color, litter.rgb, litter.a * 0.92);
@@ -491,8 +531,8 @@ fn landFragment(in: LandOut) -> SceneOut {
       let bare = mix(srgb(0.37, 0.29, 0.20), srgb(0.54, 0.45, 0.33), ridges);
       let off = smoothstep(0.02, 0.10, noise(vec2f(turn * 0.9 + 5.0, in.mark.y * 0.7)) - (1.02 - 0.85 * old));
       it.color = mix(bark, bare, off);
-      let moss = smoothstep(0.50, 0.66, cloudy(p.xz * 2.6 + p.y) + 0.22 * it.n.y + 0.14 * old - 0.10);
-      it.color = mix(it.color, mix(srgb(0.17, 0.25, 0.08), srgb(0.36, 0.46, 0.17), ridges), 0.85 * moss);
+      let moss = smoothstep(0.50, 0.66, cloudy(p.xz * 2.6 + p.y) + 0.22 * it.n.y + 0.46 * old - 0.33);
+      it.color = mix(it.color, mix(srgb(0.19, 0.235, 0.10), srgb(0.41, 0.455, 0.215), ridges), (0.45 + 0.4 * old) * moss);
       it.color *= 0.82;
       gloss = 0.10 * saturate(it.n.y) * (1.0 - moss);
       id += old * 0.6;

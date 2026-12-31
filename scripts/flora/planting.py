@@ -11,7 +11,7 @@ import numpy as np
 from scipy import ndimage as nd
 from scipy.spatial import cKDTree
 from shapely import intersects, linestrings
-from shapely.geometry import LineString
+from shapely.geometry import MultiLineString
 
 from boughs import grow_wood
 from crowns import high_for, name_trees, tell_apart, wide_for
@@ -88,7 +88,7 @@ def plant(land, rng):
 
     # A tree does not reach over the path for a few leaves that hang low on the other side: that is a bare bough
     feet = np.array([[grove.trees[int(k)]["x"], grove.trees[int(k)]["y"]] for k in clumps[:, 8]])
-    over_there = intersects(linestrings(np.stack([feet, clumps[:, :2]], 1)), LineString(land.route))
+    over_there = intersects(linestrings(np.stack([feet, clumps[:, :2]], 1)), MultiLineString([land.route, land.trail]))
     clumps = clumps[~(over_there & (clumps[:, 9] < 3.6))]
     clumps = part_beside(grove, clumps)
     look_up(grove, clumps)

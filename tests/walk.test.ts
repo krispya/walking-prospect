@@ -19,7 +19,7 @@ import type { WholeLand } from '../src/land/load.ts';
 import { limitAt, soundWater, traceShore } from '../src/land/roam.ts';
 import { finish } from '../src/stream/breather.ts';
 import { walkActions } from '../src/walk/actions.ts';
-import { PLACES, REST, START } from '../src/walk/config.ts';
+import { PLACES, REST, START, TRAIL } from '../src/walk/config.ts';
 import { Walk } from '../src/walk/traits.ts';
 import { createWorld } from '../src/world.ts';
 import { readLand } from './land.ts';
@@ -172,14 +172,84 @@ await test('nothing is in the way, all the way to the fork past the bridge', asy
   assert.ok(highest < 0.3, `${highest} m off the ground`);
 });
 
-/** Runs straight off to one side of the walk, for so many seconds. */
+await test('the trail leaves the walk by the bridge, goes over the hill and is back where the paths meet', async () => {
+  const land = await readLand();
+  const { path, leaves, joins } = land.trails[TRAIL.way - 1]!;
+  const [walk, trail] = [land.ways[0]!, land.ways[TRAIL.way]!];
+  assert.ok(leaves > PLACES.junction && leaves < PLACES.bridge && joins > PLACES.junction);
+  assert.ok(walk.nearest(...path[0]!).across < 0.6 && walk.nearest(...path.at(-1)!).across < 0.6);
+  const heights = path.map(([x, z]) => land.floorHeight(x, z));
+  assert.ok(Math.max(...heights) > heights[0]! + 6, 'it is no hill');
+  for (let along = 0.5; along < trail.length; along += 0.5) {
+    const step =
+      land.floorHeight(...trail.pointAt(along)) - land.floorHeight(...trail.pointAt(along - 0.5));
+    assert.ok(Math.abs(step) < 0.3, `a step of ${step} m at ${along} m`);
+  }
+});
+
+await test('nothing is in the way on the trail, there or back, and the walk goes on from either end', async (t) => {
+  const { world, player, run } = await scene(t);
+  const land = world.get(Land)!;
+  const { length, yawAt } = land.ways[TRAIL.way]!;
+  for (const isBack of [false, true]) {
+    for (let from = isBack ? length - 4 : 4; from > 0 && from < length; from += isBack ? -60 : 60) {
+      walkActions(world).goTo(from, TRAIL.way);
+      player.set(Look, { yaw: yawAt(from) + (isBack ? Math.PI : 0) });
+      let gone = 0;
+      let highest = 0;
+      let furthest = 0;
+      run(85, () => {
+        const { way, along, across } = world.get(Walk)!;
+        if (way !== TRAIL.way) return;
+        gone = Math.max(gone, Math.abs(along - from));
+        furthest = Math.max(furthest, across);
+        const [x, y, z] = player.get(Transform)!.position;
+        highest = Math.max(highest, Math.abs(y - land.floorHeight(x, z)));
+      });
+      const left = isBack ? from : length - from;
+      const where = `from ${from.toFixed(0)} m ${isBack ? 'back' : 'on'}`;
+      assert.ok(gone > Math.min(60, left - 3), `stuck after ${gone} m ${where}`);
+      assert.ok(furthest < 0.9, `strayed ${furthest} m from the middle of it ${where}`);
+      assert.ok(highest < 0.3, `${highest} m off the ground ${where}`);
+      if (left < 60) assert.equal(world.get(Walk)!.way, 0, `not back on the walk ${where}`);
+    }
+  }
+});
+
+await test('the child can go in among the trees by the trail, and finds the way back to it', async (t) => {
+  const walk = await scene(t);
+  const { world, run } = walk;
+  // Where there are gaps between the logs along it, and then out on the meadow
+  for (const [along, isLeft] of [
+    [10, false],
+    [35, true],
+    [58, false],
+    [71, true],
+    [98, false],
+    [114, true],
+    [135, false],
+    [175, true],
+  ] as const) {
+    leave(walk, along, isLeft ? Math.PI / 2 : -Math.PI / 2, TRAIL.way);
+    assert.ok(world.get(Walk)!.isOff, `still on the trail at ${along} m`);
+    run(LINGER_DELAY / 1000 - 1);
+    let seconds = 0;
+    while (world.get(Walk)!.across > 1.2 || world.get(Walk)!.isOff) {
+      run(1);
+      assert.ok(++seconds < 120, `lost on the way back to ${along} m of the trail`);
+    }
+  }
+});
+
+/** Runs straight off to one side of the walk, for so many seconds, or of another of the ways. */
 function leave(
   { world, player, run }: Awaited<ReturnType<typeof scene>>,
   along: number,
-  turn: number
+  turn: number,
+  way = 0
 ) {
-  walkActions(world).goTo(along);
-  player.set(Look, { yaw: world.get(Land)!.yawAt(along) + turn });
+  walkActions(world).goTo(along, way);
+  player.set(Look, { yaw: world.get(Land)!.ways[way]!.yawAt(along) + turn });
   world.set(MoveInput, { x: 0, y: 1, sprint: true });
   run(20);
   world.set(MoveInput, { x: 0, y: 0, sprint: false });
@@ -224,7 +294,7 @@ await test('left alone off the path the child looks around for a while, then fin
   for (const [along, turn] of [
     [93, Math.PI / 2],
     [101, Math.PI / 2],
-    [123, -Math.PI / 2],
+    [138, -Math.PI / 2],
     [222, -Math.PI / 2],
   ] as const) {
     leave(walk, along, turn);
@@ -245,7 +315,12 @@ await test('the child can go out on the Long Meadow, and no further than there i
   const land = world.get(Land)!;
   const [x, , z] = leave(walk, PLACES.junction, -Math.PI / 2);
   const { across } = land.nearest(x, z, PLACES.junction);
-  assert.ok(across > 25 && across <= limitAt(world.get(Walk)!.along, false) + 0.1, `${across} m out`);
+  assert.ok(across > 25, `only ${across} m out`);
+  const past = land.ways.map((way, n) => {
+    const it = way.nearest(x, z);
+    return it.across - limitAt(it.along, it.isLeft, n);
+  });
+  assert.ok(Math.min(...past) < 0.1, `${Math.min(...past)} m past where the ground is built for it`);
   assert.ok(Math.abs(player.get(Transform)!.position[1] - land.groundHeight(x, z)) < 0.15);
   let seconds = 0;
   while (world.get(Walk)!.across > 1.2) {

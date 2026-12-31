@@ -43,6 +43,8 @@ const NEARBY = 0.9;
 const LOW = 0.7;
 const REACH = 1.6;
 const ROOT = 0.55;
+/** How high the highest clump of a bush can be. */
+const HIGHEST = 2.8;
 /** Steps of a radius to a metre. */
 const GIRTH_STEPS = 4000;
 /** The radius of a stem that a bush stands on, and of one further up it. No twig of a tree has just these. */
@@ -303,6 +305,8 @@ export function* growTwigs(
       });
     }
     if (!below) {
+      // No bush is as high as that, so these are of a tree with its wood further off
+      if (y - foot > HIGHEST) continue;
       // Those near one another come up from one place, and lean apart from there
       let best = ROOT;
       roots.near([x, foot, z], owner, 1, ROOT, (index, gap) => {

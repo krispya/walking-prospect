@@ -7,6 +7,7 @@ sees, how large it is, the number of its tree, and how high it is over the groun
 import numpy as np
 from scipy.spatial import cKDTree
 from shapely import contains_xy
+from shapely.geometry import LineString
 
 from grid import CELL, NORTH, WEST, cells, drawn
 from species import HERBS
@@ -20,7 +21,7 @@ class Grove:
         self.land, self.rng, self.trees = land, rng, {}
         self.way_tree = cKDTree(land.way)
         # Where a tree can come out of the ground, with some of it all round
-        self.unpaved = ~drawn([land.paved.buffer(0.35)]) & ~land.pool
+        self.unpaved = ~drawn([land.paved.buffer(0.35), LineString(land.trail).buffer(1.5)]) & ~land.pool
 
     def foot_of(self, tree):
         return np.array([tree["x"], tree["y"], float(self.land.height_at(tree["x"], tree["y"]))])
