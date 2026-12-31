@@ -1,7 +1,7 @@
 import { trait } from 'koota';
 
 /** Milliseconds without a hand on the controls before the child walks on by itself. */
-export const FIRST_IDLE_DELAY = 1_600;
+export const FIRST_IDLE_DELAY = 800;
 export const IDLE_DELAY = 4_000;
 /** The same for one who has left the path, to look at the water for as long as they like. */
 export const LINGER_DELAY = 20_000;

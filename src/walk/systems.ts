@@ -70,7 +70,7 @@ export const endWalk = system((world) => {
       world.set(Painting, { isFading: true });
     return;
   }
-  if (Math.max(child, color, lines) > 0.004) return;
+  if (Math.max(child, color, lines) > 0.008) return;
   world.set(Painting, { isFading: false, walked: 0, lines: 0, color: 0, child: 0 });
   walkActions(world).goTo(START);
 });

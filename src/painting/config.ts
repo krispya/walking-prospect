@@ -1,10 +1,12 @@
 /**
  * Metres walked by which each part of the picture has begun and is finished. It starts as white
  * paper: the lines come first, then the colour runs out over them, and the child is painted last.
+ * The paper is only white for the first few steps, for until there is colour the view is down at
+ * the child's feet, with next to nothing in it.
  */
-export const LINES = [3, 16] as const;
-export const COLOR = [12, 40] as const;
-export const CHILD = [38, 45] as const;
+export const LINES = [0.1, 2.6] as const;
+export const COLOR = [1.2, 9] as const;
+export const CHILD = [8.5, 13.5] as const;
 
 /** How far the lines and the colour get, in metres, by the time all of it is there. */
 export const EVERYTHING = 4000;
@@ -18,11 +20,11 @@ export function walkedAt(metres: number) {
 }
 
 /** Where to stand in the walk to see each stage: white, drawn, coloured, and the child painted. */
-export const STAGES = [0, 14, 39, 52] as const;
+export const STAGES = [0, 1.7, 8.7, 18] as const;
 
 /** Seconds for the paint to follow the walk, and for the rain to wash it out. */
 export const SOAK = 0.9;
-export const WASH = 1.5;
+export const WASH = 1;
 
 /** The wash reaches the distant woods and the sky last, then the brush moves to the child. */
 export function skyWash(color: number, child: number) {

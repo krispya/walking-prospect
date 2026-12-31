@@ -94,7 +94,8 @@ await test('the camera and the boy watch the ground until the color comes in', a
       assert.ok(gaze() < -0.15);
     }
   );
-  assert.ok(painting().lines > 0.4);
+  // The lines are well ahead of it
+  assert.ok(painting().lines > 0.2, `${painting().lines} of the lines are there`);
 
   until(() => painting().color > 0.5);
   const midway = camera();
@@ -404,7 +405,7 @@ await test('the rain washes the picture out at the end, and it begins again', as
 await test('walking draws the lines, then the color, and paints the child last', async (t) => {
   const { world, run } = await scene(t);
   const seen: Record<'lines' | 'color' | 'child', number> = { lines: 0, color: 0, child: 0 };
-  run(5);
+  run(FIRST_IDLE_DELAY / 1000);
   const start = world.get(Painting)!;
   assert.ok(start.lines === 0 && start.color === 0 && start.child === 0);
   run(60, () => {
@@ -424,6 +425,17 @@ await test('walking draws the lines, then the color, and paints the child last',
   assert.ok(lines < 0.05 && color < 0.01 && child < 0.01);
 });
 
+await test('the paper is not white for long, with nobody steering', async (t) => {
+  const { world, run } = await scene(t);
+  run(5);
+  const early = world.get(Painting)!;
+  assert.ok(early.lines > 0.5 && early.color > 0.02, `${early.lines} drawn, ${early.color} painted`);
+  run(10);
+  assert.ok(world.get(Painting)!.color > 0.97, 'the picture is not there after 15 s');
+  run(6);
+  assert.ok(world.get(Painting)!.child > 0.97, 'the child is not painted after 21 s');
+});
+
 await test('the paper stays white until there are trees to paint, however far the child has gone', async (t) => {
   const { world, run } = await scene(t);
   paintingActions(world).hold(0);
@@ -435,7 +447,7 @@ await test('the paper stays white until there are trees to paint, however far th
 
   // It begins with the first lines then, and does not rush to catch up
   paintingActions(world).hold(Infinity);
-  run(3);
+  run(1);
   const { lines, color } = world.get(Painting)!;
   assert.ok(lines > 0.01 && lines < 0.35, `${lines} of the lines are there`);
   assert.equal(color, 0);
