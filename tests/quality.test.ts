@@ -37,9 +37,9 @@ const SMOOTH = 1000 / 60;
 /** Four steps, each half the work of the one before. */
 const HALVING = [8, 4, 2, 1];
 
-await test('a laptop keeps its 1440p buffer and a phone stops at twice its CSS size', () => {
+await test('a laptop is held to 1080p and a phone stops at twice its CSS size', () => {
   // A 14 inch MacBook Pro, then an iPhone 16 held sideways and upright.
-  assert.equal(Math.round(1512 * getPixelRatio(FULL, 1512, 982, 2)), 2217);
+  assert.equal(Math.round(1512 * getPixelRatio(FULL, 1512, 982, 2)), 1663);
   assert.equal(getPixelRatio(MOBILE, 852, 393, 3), 2);
   assert.equal(getPixelRatio(MOBILE, 393, 852, 3), 2);
   // A tablet is held to 1080p however dense its screen is.
@@ -134,6 +134,33 @@ await test('a display held to thirty frames a second does not cost resolution', 
   const { clock, governor } = begin(HALVING, 2);
   // Every frame is late, but the GPU is idle for most of each one.
   assert.ok(run(governor, clock, 33.4, 30, 7) <= 2);
+});
+
+await test('a browser that shows every other frame whatever is drawn does not cost resolution for long', () => {
+  const { clock, governor } = begin(HALVING, 1);
+  // The GPU has most of a refresh of work, so it might well be the pixels
+  let coarse = 0;
+  for (let i = 0; i < 1800; i++) if (run(governor, clock, 33.4, 1 / 60, 13) > 1) coarse++;
+  // It looks into it again now and then, and less and less often
+  assert.ok(coarse > 0 && coarse < 200, `${coarse} frames in the first minute were coarser`);
+  coarse = 0;
+  for (let i = 0; i < 9000; i++) if (run(governor, clock, 33.4, 1 / 60, 13) > 1) coarse++;
+  assert.ok(coarse < 400, `${coarse} frames in the next five minutes were coarser`);
+  // Every frame is shown again
+  assert.ok(run(governor, clock, SMOOTH, 20, 13) <= 1);
+});
+
+await test('a GPU that is only good for half the frames keeps the size at which it is', () => {
+  const costs = HALVING;
+  const { clock, governor } = begin(costs, 0);
+  // Three refreshes of work at the first step, and two at the second. No step makes it one.
+  const work = [45, 30, 24, 20];
+  for (let i = 0; i < 1800; i++) {
+    const ms = work[governor.step]!;
+    governor.work(ms);
+    governor.frame((clock.now += Math.ceil(ms / SMOOTH) * SMOOTH));
+  }
+  assert.equal(governor.step, 3);
 });
 
 await test('frames that are all a little slow cost a step, though none is late', () => {

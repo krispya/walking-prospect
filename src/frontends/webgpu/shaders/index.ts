@@ -53,9 +53,11 @@ import rainPass from './rain.wgsl?raw';
 import shore from './shore.wgsl?raw';
 import sky from './sky.wgsl?raw';
 import soil from './soil.wgsl?raw';
+import solid from './solid.wgsl?raw';
 import sprig from './sprig.wgsl?raw';
 import strokesPass from './strokes.wgsl?raw';
 import water from './water.wgsl?raw';
+import wire from './wire.wgsl?raw';
 
 export type Shaders = ReturnType<typeof writeShaders>;
 
@@ -137,7 +139,6 @@ export function writeShaders(
     `const SWELLING: u32 = ${SWELLING}u;`,
     `const TWIG_PIECES: u32 = ${TWIG_PIECES}u;`,
     `const TWIG_BOW: f32 = ${TWIG_BOW};`,
-    `const WIRE_HIGH: f32 = ${WIRE_HIGH.toFixed(3)};`,
     `const SHADE_LEAVES: u32 = ${shadeLeaves}u;`,
     `const SHOOTS: u32 = ${SHOOTS}u;`,
     `const SHOOT_SIGHT: f32 = ${SHOOT_SIGHT};`,
@@ -163,6 +164,7 @@ export function writeShaders(
       kindConstants,
       scene,
       light,
+      solid,
       fade,
       creek,
       shore,
@@ -206,7 +208,10 @@ export function writeShaders(
       `const RING_SIGHT: f32 = ${RING_SIGHT}.0;`,
       `const RING_SIDE: u32 = ${RING_SIDE}u;`,
       `const RING_SQUARE: f32 = ${RING_SQUARE.toFixed(4)};`,
+      `const WIRE_HIGH: f32 = ${WIRE_HIGH.toFixed(3)};`,
       rainPass,
+      solid,
+      wire,
     ].join('\n'),
     post,
     bounce,

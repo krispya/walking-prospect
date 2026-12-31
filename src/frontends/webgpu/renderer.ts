@@ -515,8 +515,6 @@ export function drawFrame(renderer: RendererContext, world: World) {
     wet.setBindGroup(1, renderer.shadeGroup);
     wet.setBindGroup(2, targets.waterGroup);
     drawWater(wet, pipelines, picture.scenery, picture.stream, sight, view.position);
-    // The mesh of a fence is seen through, so it goes over the water
-    drawWire(wet, pipelines, picture.scenery, sight, view.position);
     wet.end();
   }
 
@@ -592,7 +590,8 @@ export function drawFrame(renderer: RendererContext, world: World) {
     );
   }
 
-  // The rain goes on last, at the size of the display. It moves too fast for the upscaler to follow.
+  // The wire of the fences and the rain go on last, at the size of the display. The one is too fine for the upscaler
+  // to follow, and the other too fast.
   const present = encoder.beginRenderPass({
     label: 'Present',
     colorAttachments: [
@@ -610,6 +609,9 @@ export function drawFrame(renderer: RendererContext, world: World) {
   present.setBindGroup(1, targets.rainGroup);
   if (picture && color > SETTLING) {
     drawRings(present, pipelines, picture.scenery, sight, view.position);
+  }
+  if (picture && color > NOTHING) {
+    drawWire(present, pipelines, picture.scenery, sight, view.position);
   }
   present.setPipeline(pipelines.burst);
   present.draw(4, BURST_SIDE * BURST_SIDE);

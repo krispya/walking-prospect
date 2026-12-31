@@ -185,17 +185,10 @@ fn paintFragment(in: PaintOut) -> Painted {
   let along = surface.w / max(dot(dir, facing()), 0.01);
   let p = frame.camera.xyz + dir * along;
 
-  // It spreads from the child's feet, along the ground before it climbs. In the end it is everywhere.
   var sketched = 1.0;
   var soak = 1.0;
   if (frame.painting.x < 1.0 || frame.painting.y < 1.0) {
-    let distant = smoothstep(100.0, 200.0, along);
-    let spread = length(p.xz - frame.child.xz) + 1.15 * max(p.y - frame.child.y, 0.0) * (1.0 - distant)
-      + 700.0 * max(dir.y, 0.0) * distant;
-    let runs = mix(
-      0.5 * noise((p.xz + p.y * 0.7) * 0.25) + 0.32 * noise((p.xz - p.y) * 0.88) + 0.18 * noise(p.xz * 3.75),
-      0.6 * noise(dir.xy * 9.0) + 0.4 * noise(dir.xy * 31.0), distant);
-    let front = spread * (RUNNING + 0.9 * runs) + 0.6 * runs;
+    let front = frontAt(p, dir, along);
     let linesReach = pow(EVERYTHING, frame.painting.x) - 1.0;
     let colorReach = pow(EVERYTHING, frame.painting.y) - 1.0;
     sketched = smoothstep(0.0, 0.3, 1.0 - front / max(linesReach, 0.001));
@@ -289,8 +282,7 @@ fn paintFragment(in: PaintOut) -> Painted {
   picture = 1.0 - (1.0 - picture) * exp(-spill * lit);
 
   // The corners of the picture fall away
-  let corner = in.uv - 0.5;
-  picture *= 1.0 - settled * 0.42 * smoothstep(0.18, 0.62, dot(corner, corner) * 1.35);
+  picture *= 1.0 - settled * inCorners(in.uv);
   // A soft sky would come out in bands where each color has few steps. The upscaler takes the grain out.
   if (GRAIN > 0.0) { picture += GRAIN * (2.0 * hashCell(i32(in.clip.x), i32(in.clip.y) + i32(frame.camera.w * 60.0)) - 1.0); }
   return Painted(vec4f(picture, 1.0), saturate(wet * 5.0) * (1.0 - childHere) * (1.0 - settled));

@@ -244,6 +244,8 @@ const CLOUD = vec3f(0.62, 0.70, 0.79);
 const LOW_CLOUD = vec3f(0.86, 0.92, 0.95);
 const DARK_CLOUD = vec3f(0.36, 0.42, 0.49);
 const SHEEN = vec3f(1.42, 1.34, 1.18);
+// What of it gets to things
+const SKYLIGHT = vec3f(0.80, 0.88, 0.97);
 
 /**
  * The sky that wet things have in them: one gray cloud from side to side, lightest low down where there is
@@ -272,6 +274,12 @@ fn airTo(p: vec3f) -> vec4f {
   let toward = saturate(dot(ray / max(away, 0.001), frame.sun.xyz));
   let thick = airOver(away, toward);
   return vec4f(airToward(toward) * thick, thick);
+}
+
+/** A color as it is seen through that air. */
+fn haze(color: vec3f, p: vec3f) -> vec3f {
+  let air = airTo(p);
+  return color * (1.0 - air.a) + air.rgb;
 }
 
 /** The color of that air, by how nearly it is looked through toward the sun. It is that of the foot of the sky. */
@@ -321,6 +329,26 @@ fn cornerOfScreen(vertex: u32) -> ScreenOut {
   out.clip = vec4f(corner * 2.0 - 1.0, 0.0, 1.0);
   out.uv = vec2f(corner.x, 1.0 - corner.y);
   return out;
+}
+
+/**
+ * How far the lines and the color have to come to get to a point, which is so far off that way. They spread from the
+ * child's feet, along the ground before they climb. In the end they are everywhere.
+ */
+fn frontAt(p: vec3f, dir: vec3f, away: f32) -> f32 {
+  let distant = smoothstep(100.0, 200.0, away);
+  let spread = length(p.xz - frame.child.xz) + 1.15 * max(p.y - frame.child.y, 0.0) * (1.0 - distant)
+    + 700.0 * max(dir.y, 0.0) * distant;
+  let runs = mix(
+    0.5 * noise((p.xz + p.y * 0.7) * 0.25) + 0.32 * noise((p.xz - p.y) * 0.88) + 0.18 * noise(p.xz * 3.75),
+    0.6 * noise(dir.xy * 9.0) + 0.4 * noise(dir.xy * 31.0), distant);
+  return spread * (RUNNING + 0.9 * runs) + 0.6 * runs;
+}
+
+/** How much darker the finished picture is toward its corners. */
+fn inCorners(uv: vec2f) -> f32 {
+  let corner = uv - 0.5;
+  return 0.42 * smoothstep(0.18, 0.62, dot(corner, corner) * 1.35);
 }
 
 /** The way the eye looks through a point of the screen. */

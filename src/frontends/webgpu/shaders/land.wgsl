@@ -575,52 +575,6 @@ fn paintLand(in: LandOut) -> SceneOut {
   return out;
 }
 
-/**
- * The mesh of the fences: black wire, welded into squares of five centimeters. It is finer than a pixel from
- * a few steps off, so this works out how much of each pixel there is wire in.
- */
-struct WireOut {
-  @builtin(position) clip: vec4f,
-  @location(0) world: vec3f,
-  @location(1) normal: vec3f,
-  // Meters along the fence, and up from the foot of it
-  @location(2) mesh: vec2f,
-};
-
-@vertex
-fn wireVertex(@location(0) position: vec3f, @location(1) normal: vec3f, @location(2) mark: vec2f) -> WireOut {
-  return WireOut(project(position), position, normal, vec2f(mark.y, fract(mark.x) / 0.98 * WIRE_HIGH));
-}
-
-/** How much of a stretch of x there are lines in, that lie one to a unit and are so wide. */
-fn linesIn(x: f32, wide: f32, stretch: f32) -> f32 {
-  let a = x - 0.5 * stretch;
-  let b = x + 0.5 * stretch;
-  return (floor(b) * wide + min(fract(b), wide) - floor(a) * wide - min(fract(a), wide)) / stretch;
-}
-
-@fragment
-fn wireFragment(in: WireOut) -> SceneOut {
-  const APART = 0.0508;
-  const THICK = 0.0036;
-  let q = in.mesh / APART;
-  let pixel = max(fwidth(q), vec2f(1e-4));
-  let toEye = normalize(frame.camera.xyz - in.world);
-  // Seen along the fence they stand closer together than they are thick
-  let square = max(abs(dot(toEye, normalize(in.normal))), 0.05);
-  let lines = vec2f(linesIn(q.x, min(THICK / (APART * square), 0.9), pixel.x), linesIn(q.y, THICK / APART, pixel.y));
-  let cover = 1.0 - (1.0 - lines.x) * (1.0 - lines.y);
-  // Drops hang in the squares, and have the sky in them
-  let bead = step(0.86, hashCell(i32(floor(q.x)), i32(floor(q.y)) + 5)) * smoothstep(0.35, 0.05, max(pixel.x, pixel.y))
-    * smoothstep(0.17, 0.10, length(fract(q) - vec2f(0.5, 0.93)));
-  let far = 1.0 / in.clip.w;
-  if (textureLoad(beneath, vec2i(in.clip.xy), 0).w < far * 0.998 - 0.01) { discard; }
-  var out: SceneOut;
-  let color = mix(srgb(0.10, 0.105, 0.11) * SKYLIGHT, SKYLIGHT * 0.8, max(0.06, bead));
-  out.color = vec4f(haze(color, in.world), max(cover, 0.7 * bead) * solidAt(in.world, LEAFY));
-  return out;
-}
-
 struct PrintOut {
   @builtin(position) clip: vec4f,
   @location(0) sole: vec2f,

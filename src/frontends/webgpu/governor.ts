@@ -2,7 +2,7 @@
 const REFRESH = 1000 / 60;
 // A frame that misses a refresh arrives a whole refresh late, so count late frames
 // and ignore how late they are.
-const LATE = REFRESH + 6;
+const LATE = 6;
 // Longer than this is a hidden tab or a pipeline compiling, not the frame rate.
 const STALL = 250;
 const WINDOW = 60;
@@ -17,6 +17,13 @@ const DRAGGING = 1.04;
 const HELPED = 0.98;
 /** Good for so many windows before that is asked again, and for twice as many each time after. */
 const BELIEVED = 10;
+/**
+ * So many frames in a row that each take two refreshes, at the coarsest step, and it is not the pixels that hold
+ * them up. A browser does that to save power, and now and then falls into it and stays there.
+ */
+const HALVED = 60;
+/** The most of a refresh the GPU can work for and still be said to have been kept waiting. */
+const KEPT = 1.1;
 /** A window this clean counts towards stepping back up. */
 const SMOOTH = 0.02;
 /** A finer step is tried soon if its GPU time is expected to stay under this share of a refresh. */
@@ -67,9 +74,12 @@ const PROVEN = 120;
  * until the queue has emptied of the old size, or the step it fell to would take the blame
  * for the one it left. It also drops a step when no frame is late and yet all of them are a little
  * slow, but only for as long as that helps: a display with fifty refreshes to the second is not
- * made faster by fewer pixels. The first `warmup` frames are not judged at all, and neither are
- * those it is told to `rest` for: pipelines are compiling, scenery is on its way in or the
- * picture has a new size, and the GPU is busy with what is not the picture.
+ * made faster by fewer pixels. Nor is a browser that has made up its mind to show every other
+ * frame. When each still takes two refreshes with the fewest pixels there are, they all go back
+ * to what they were, and for a while two refreshes are what a frame is given. The first `warmup`
+ * frames are not judged at all, and neither are those it is told to `rest` for: pipelines are
+ * compiling, scenery is on its way in or the picture has a new size, and the GPU is busy with
+ * what is not the picture.
  */
 export function createGovernor(costs: readonly number[], start = 0, warmup = 0) {
   const steps = costs.length;
@@ -91,8 +101,16 @@ export function createGovernor(costs: readonly number[], start = 0, warmup = 0) 
   /** For how many windows more it is taken to be the display that is slow, and for how many the next time. */
   let excused = 0;
   let excuse = BELIEVED;
+  /** How many refreshes a frame is given, and for how many windows more it is given two. */
+  let beat = 1;
+  let spell = 0;
+  let nextSpell = BELIEVED;
+  /** The step it stood at when frames began to be late, and what each step asked for then. */
+  let fell: { step: number; waits: number[] } | undefined;
+  /** How many frames in a row took two refreshes at the coarsest step. */
+  let halved = 0;
   /** How many times the usual wait each step asks before it is tried. */
-  const waits = costs.map(() => 1);
+  let waits = costs.map(() => 1);
   const report = { late: 0, gpu: 0, fps: 0, behind: 0 };
   let span = 0;
 
@@ -161,14 +179,15 @@ export function createGovernor(costs: readonly number[], start = 0, warmup = 0) 
       if (stalled || warmup-- > 0) return step;
       frames++;
       span += interval;
-      if (interval > LATE) late++;
+      const due = beat * REFRESH;
+      if (interval > due + LATE) late++;
       else steady += interval;
       if (settling > 0) settling--;
 
       const gpu = works >= frames / 2 ? work / works : 0;
       // A display held to thirty frames a second, as a phone saving power is, makes every
       // frame late while the GPU sits idle. Fewer pixels would not bring any of them back.
-      const idle = gpu > 0 && gpu < IDLE * REFRESH;
+      const idle = gpu > 0 && gpu < IDLE * due;
       // Enough late frames settle it without waiting for the window to fill. So does a queue.
       const queued = lagging > TOO_SLOW * WINDOW;
       const slow = (late > TOO_SLOW * WINDOW && !idle) || queued;
@@ -177,9 +196,12 @@ export function createGovernor(costs: readonly number[], start = 0, warmup = 0) 
       const share = late / frames;
       const pace = frames > late ? steady / (frames - late) : 0;
       const trailing = lagging / frames;
+      const mean = span / frames;
+      const isHalved = Math.abs(mean / REFRESH - 2) < 0.15 && share > 0.9;
+      halved = isHalved && step === steps - 1 ? halved + frames : 0;
       report.late = share;
       report.gpu = gpu;
-      report.fps = (1000 * frames) / span;
+      report.fps = 1000 / mean;
       report.behind = works ? behind / works : 0;
       frames = 0;
       late = 0;
@@ -190,8 +212,26 @@ export function createGovernor(costs: readonly number[], start = 0, warmup = 0) 
       works = 0;
       behind = 0;
 
+      // Fewer pixels brought none of them back, so it may as well be a good picture at half the rate
+      if (halved >= HALVED && beat === 1 && fell && gpu < KEPT * REFRESH) {
+        beat = 2;
+        spell = nextSpell;
+        nextSpell *= 2;
+        halved = 0;
+        waits = fell.waits;
+        move(fell.step);
+        fell = undefined;
+        return step;
+      }
+      // It is over as soon as they come faster, and is asked again now and then in case fewer pixels would help
+      if (beat === 2 && (mean < 1.5 * REFRESH || --spell <= 0)) {
+        beat = 1;
+        good = 0;
+        return step;
+      }
+
       if (excused > 0) excused--;
-      const isDragging = !slow && !idle && !excused && pace > DRAGGING * REFRESH;
+      const isDragging = !slow && !idle && !excused && pace > DRAGGING * due;
       if (isDragging && dragged && pace > HELPED * dragged) {
         // Fewer pixels made no difference, so it may as well have them back
         excused = excuse;
@@ -203,6 +243,7 @@ export function createGovernor(costs: readonly number[], start = 0, warmup = 0) 
       dragged = isDragging && step < steps - 1 ? pace : 0;
       if (slow || dragged) {
         if (step < steps - 1) {
+          if (slow && beat === 1) fell ??= { step, waits: [...waits] };
           // This size did not hold, so it is left alone for longer the next time.
           waits[step] = Math.min(LONGEST, waits[step]! * 2);
           move(step + 1);
@@ -210,6 +251,8 @@ export function createGovernor(costs: readonly number[], start = 0, warmup = 0) 
         good = 0;
         return step;
       }
+      fell = undefined;
+      if (beat === 2) return step;
       if ((share > SMOOTH && !idle) || trailing > SMOOTH || isDragging) {
         good = 0;
         return step;

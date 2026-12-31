@@ -27,7 +27,6 @@ struct SceneOut {
 const CHILD_ID = 100.0;
 
 const SUNLIGHT = vec3f(1.62, 1.54, 1.36);
-const SKYLIGHT = vec3f(0.80, 0.88, 0.97);
 // What the ground gives back of the sun, and what comes from the side, off whatever grows about
 const GROUND_SUN = SUNLIGHT * 0.7;
 const SIDELIGHT = vec3f(0.24, 0.265, 0.24);
@@ -189,11 +188,6 @@ fn lightWith(p: vec3f, it: Lit, sky: vec3f) -> vec3f {
   let glowing = mix(it.color, it.color * it.color * 1.7 + it.color * 0.25, 0.6);
   // and then more of the light is the sky's
   return it.color * (sky * mix(1.16, 0.90, frame.detail.z) + SUNLIGHT * direct) + glowing * SUNLIGHT * through;
-}
-
-fn haze(color: vec3f, p: vec3f) -> vec3f {
-  let air = airTo(p);
-  return color * (1.0 - air.a) + air.rgb;
 }
 
 // Which of the sun's views this pipeline draws, counted from one, or the eye's. What grows is drawn for all of them

@@ -443,20 +443,10 @@ export async function createPipelines(
       drawRain('poolRing', { fragment: 'ring' }),
       drawScene('moss', [VERTEX_LAYOUT]),
       drawScene('shore', [CREEK_LAYOUT]),
-      drawScene('wire', [VERTEX_LAYOUT], {
-        isWet: true,
-        // It only darkens what is seen through it, which keeps its place and its shine
-        targets: [
-          {
-            format: HDR_FORMAT,
-            blend: { color: over, alpha: over },
-            writeMask: GPUColorWrite.RED | GPUColorWrite.GREEN | GPUColorWrite.BLUE,
-          },
-          { format: HDR_FORMAT, writeMask: 0 },
-          movement && { ...movement, writeMask: 0 },
-          { format: GLOSS_FORMAT, writeMask: 0 },
-        ],
-        depth: { depthWriteEnabled: false },
+      drawRain('wire', {
+        buffers: [VERTEX_LAYOUT],
+        fragment: 'wire',
+        topology: 'triangle-list',
       }),
       drawScreen(
         'Nooks',

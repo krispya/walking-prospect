@@ -109,14 +109,14 @@ export type Quality = {
 export const FULL: Quality = {
   name: 'full',
   maxPixelRatio: Infinity,
-  maxBuffer: [2560, 1440],
+  maxBuffer: [1920, 1080],
   upscaling: 'temporal',
   displayPasses: 'render',
   samples: 1,
   isLight: false,
   // The first is every pixel of the display, and only smooths what is drawn
-  steps: [1, 1.15, 1.3, 1.5, 1.75, 2, 2.5],
-  step: 3,
+  steps: [1, 1.15, 1.3, 1.5, 1.75, 2],
+  step: 1,
   shadeSize: 2048,
   sprigSize: 256,
   leaves: 26,
