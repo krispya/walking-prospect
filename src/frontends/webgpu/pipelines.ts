@@ -37,8 +37,11 @@ export type Solid = (typeof SOLIDS)[number];
 /** All of them but the child, who is on the paper first, and has a shadow map to themselves. */
 const STANDING = SOLIDS.filter((name) => name !== 'child');
 
-/** What paints each of them, where it is not one of its own. */
-const FRAGMENTS: Partial<Record<Solid, string>> = { mass: 'leaf', limb: 'plant' };
+/**
+ * What paints each of them, where it is not one of its own. All that grows has one for what is solid and one for what
+ * has holes in it, for the light on it to be compiled twice and not once for each.
+ */
+const FRAGMENTS: Partial<Record<Solid, string>> = { leaf: 'cut', mass: 'cut', limb: 'plant' };
 
 /** What of the picture may be between the eye and the child, and is seen through where it is. */
 const NEAR = ['land', 'limb', 'twig'] as const;
@@ -232,7 +235,8 @@ export async function createPipelines(
         module: sceneModule,
         entryPoint: `${name}Vertex`,
         buffers: LAYOUTS[name],
-        constants: { VIEW: view + 1 },
+        // What grows is told as it is drawn
+        constants: name === 'land' || name === 'child' ? { VIEW: view + 1 } : undefined,
       },
       // The rest are as solid as their triangles. Leaves near the child are cut out of theirs.
       fragment:
@@ -287,6 +291,12 @@ export async function createPipelines(
   const over: GPUBlendComponent = {
     srcFactor: 'src-alpha',
     dstFactor: 'one-minus-src-alpha',
+    operation: 'add',
+  };
+  /** So much of it as the pass says. */
+  const share: GPUBlendComponent = {
+    srcFactor: 'constant',
+    dstFactor: 'one-minus-constant',
     operation: 'add',
   };
   /** The same for a color that has been scaled by its cover already. */
@@ -346,15 +356,6 @@ export async function createPipelines(
     const glowModule = compile('Glow', shaders.glow);
     const beamsModule = compile('Beams', shaders.beams);
     const bounceModule = compile('Bounce', shaders.bounce);
-    const drawBounce = (share: number) =>
-      drawScreen(
-        'Bounce',
-        bounceModule,
-        ['bounceVertex', 'bounceFragment'],
-        layout(layouts.sides),
-        { format: HDR_FORMAT, blend: { color: over, alpha: over } },
-        { SHARE: share }
-      );
     const [
       solids,
       shades,
@@ -394,29 +395,22 @@ export async function createPipelines(
       ),
       drawShade('child', CLOSE_VIEW),
       Promise.all(
-        lawns.map(({ isCards, cell, inner, full, fades, reach, thins = 1e6 }) =>
-          drawScene(isCards ? 'swath' : 'grass', [TILE_LAYOUT], {
-            fragment: isCards ? 'swath' : 'plant',
-            constants: {
-              CELL: cell,
-              INNER: inner,
-              FULL: full,
-              FADES: fades,
-              REACH: reach,
-              // Safari refuses a pipeline that sets what its shader never reads
-              ...(!isCards && { THINS: thins }),
-            },
-          })
+        [false, true].map(async (isCards) =>
+          lawns.some((lawn) => !!lawn.isCards === isCards)
+            ? drawScene(isCards ? 'swath' : 'grass', [TILE_LAYOUT], {
+                fragment: isCards ? 'cut' : 'plant',
+              })
+            : undefined
         )
       ),
       drawScene('twig', [LEAF_LAYOUT], { fragment: 'plant' }),
       Promise.all([
         drawScene('land', LAYOUTS.land, { fragment: 'nearLand' }),
-        drawScene('limb', LAYOUTS.limb, { fragment: 'nearPlant' }),
-        drawScene('twig', [LEAF_LAYOUT], { fragment: 'nearPlant' }),
+        drawScene('limb', LAYOUTS.limb, { fragment: 'cut' }),
+        drawScene('twig', [LEAF_LAYOUT], { fragment: 'cut' }),
       ]),
-      drawScene('leaf', [LEAF_LAYOUT], { fragment: 'dab', constants: { DAB: 1 } }),
-      drawScene('mass', [LEAF_LAYOUT], { fragment: 'dab', constants: { DAB: 1 } }),
+      drawScene('leaf', [LEAF_LAYOUT], { fragment: 'plant' }),
+      drawScene('mass', [LEAF_LAYOUT], { fragment: 'plant' }),
       Promise.all([
         drawScene('stream', [SHEET_LAYOUT], { isWet: true }),
         drawScene('pond', [VERTEX_LAYOUT], { isWet: true }),
@@ -504,7 +498,11 @@ export async function createPipelines(
         // Half of them are on the far side of the child
         primitive: { cullMode: 'back' },
       }),
-      Promise.all([drawBounce(1), drawBounce(0.35)]),
+      // How much of what is new goes in is set when it is drawn
+      drawScreen('Bounce', bounceModule, ['bounceVertex', 'bounceFragment'], layout(layouts.sides), {
+        format: HDR_FORMAT,
+        blend: { color: share, alpha: share },
+      }),
       drawScreen(
         'Soil',
         sceneModule,
@@ -540,7 +538,7 @@ export async function createPipelines(
       solids: byName(STANDING, solids),
       shades: shades.map((list) => byName(STANDING, list)),
       childShade,
-      grass,
+      grass: { blades: grass[0], cards: grass[1] },
       twig,
       near: byName(NEAR, near),
       dabs: { leaf: leafDab, mass: massDab },
@@ -560,7 +558,7 @@ export async function createPipelines(
       grow,
       beams,
       strokes,
-      bounce: { whole: bounce[0], eased: bounce[1] },
+      bounce,
       soil,
       spread,
       press,

@@ -27,6 +27,7 @@ fn landVertex(
   @location(1) normal: vec3f,
   @location(2) mark: vec2f
 ) -> LandOut {
+  viewer = VIEW;
   return landAt(position, normal, mark);
 }
 

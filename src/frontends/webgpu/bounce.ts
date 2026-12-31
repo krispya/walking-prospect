@@ -20,6 +20,8 @@ const COARSE = 12;
 const SPARSE = 40;
 /** Metres past which it is only the color of the sky and the haze. */
 const REACH = 130;
+/** How much of what is new goes in each time, for the light to change slowly as they walk. */
+const SHARE = 0.35;
 /** How high up the child the light is gathered, as a share of their height. */
 const HEIGHT = 0.62;
 
@@ -156,7 +158,9 @@ export function createBounce({ device }: Gpu, layouts: Layouts, quality: Quality
         label: 'Bounce',
         colorAttachments: [{ view: lightView, loadOp: 'load', storeOp: 'store' }],
       });
-      pass.setPipeline(isCut ? pipelines.bounce.whole : pipelines.bounce.eased);
+      pass.setPipeline(pipelines.bounce);
+      const share = isCut ? 1 : SHARE;
+      pass.setBlendConstant([share, share, share, share]);
       pass.setBindGroup(0, sidesGroup);
       drawFullscreen(pass);
       pass.end();

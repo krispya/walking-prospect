@@ -4,9 +4,6 @@
 
 @group(0) @binding(0) var sides: texture_2d_array<f32>;
 
-// How much of what is new goes in each time, for the light to change slowly as they walk
-override SHARE: f32 = 1.0;
-
 const FACES = 6;
 
 fn way(face: i32) -> vec3f {
@@ -44,5 +41,5 @@ fn bounceFragment(@builtin(position) at: vec4f) -> @location(0) vec4f {
       sum += vec4f(min(textureLoad(sides, pixel, face, 0).rgb, vec3f(6.0)), 1.0) * weight;
     }
   }
-  return vec4f(sum.rgb / sum.w, SHARE);
+  return vec4f(sum.rgb / sum.w, 1.0);
 }

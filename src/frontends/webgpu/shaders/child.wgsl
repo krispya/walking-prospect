@@ -19,6 +19,7 @@ fn childVertex(
   // The two parts it moves with, how much it goes with the first, and what it is made of
   @location(2) skin: vec4u
 ) -> ChildOut {
+  viewer = VIEW;
   var out: ChildOut;
   let share = f32(skin.z) / 255.0;
   let part = frame.parts[skin.x] * share + frame.parts[skin.y] * (1.0 - share);

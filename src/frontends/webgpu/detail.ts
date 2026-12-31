@@ -63,6 +63,17 @@ export const MOST_COUNTED = 7;
 export const countedAs = (radius: number) =>
   Math.min(MOST_COUNTED, Math.max(0, Math.round(2 * Math.log2(TRUNK / radius))));
 
+/**
+ * What the plants are drawn for: the eye, either of the shadow maps, or the eye from so far off that a sprig is a dab.
+ * It goes along with a draw as its base vertex, in the bits above those that number the corners of a mesh. The lawns
+ * say which of them they are in the same way. See cornerOf in plants.wgsl.
+ */
+export const CORNER_BITS = 20;
+const DABS = 3;
+export const drawnFor = (shade: number | undefined, isDab = false) =>
+  (isDab ? DABS : shade === undefined ? 0 : shade + 1) << CORNER_BITS;
+export const drawnAs = (lawn: number) => lawn << CORNER_BITS;
+
 /** How far off a twig shows, and the shoots that its leaves are on, which are thinner. */
 export const twigSight = (sparse: number) => (Number.isFinite(sparse) ? 1.2 * sparse : 42);
 export const SHOOT_SIGHT = 0.55;

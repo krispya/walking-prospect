@@ -43,5 +43,5 @@ fn leftOf(pixel: vec2f, solid: f32) -> u32 {
 
 /** Whether something is so near the eye that there is nothing left of it. */
 fn isAtEye(p: vec3f) -> bool {
-  return VIEW == 0u && distance(p, frame.camera.xyz) < LEAFY.x * distance(frame.child.xyz + vec3f(0.0, 0.8, 0.0), frame.camera.xyz);
+  return viewer == 0u && distance(p, frame.camera.xyz) < LEAFY.x * distance(frame.child.xyz + vec3f(0.0, 0.8, 0.0), frame.camera.xyz);
 }

@@ -196,12 +196,14 @@ fn haze(color: vec3f, p: vec3f) -> vec3f {
   return color * (1.0 - air.a) + air.rgb;
 }
 
-// One of the sun's views, or the eye's, whichever this pipeline draws
+// Which of the sun's views this pipeline draws, counted from one, or the eye's. What grows is drawn for all of them
+// by the same one, and is told so with every draw. See cornerOf in plants.wgsl.
 override VIEW: u32 = 0u;
+var<private> viewer: u32;
 
 fn project(p: vec3f) -> vec4f {
-  if (VIEW == 1u) { return frame.sunViews[0] * vec4f(p, 1.0); }
-  if (VIEW == 2u) { return frame.sunViews[1] * vec4f(p, 1.0); }
-  if (VIEW == CLOSE_VIEW + 1u) { return frame.sunViews[CLOSE_VIEW] * vec4f(p, 1.0); }
+  if (viewer == 1u) { return frame.sunViews[0] * vec4f(p, 1.0); }
+  if (viewer == 2u) { return frame.sunViews[1] * vec4f(p, 1.0); }
+  if (viewer == CLOSE_VIEW + 1u) { return frame.sunViews[CLOSE_VIEW] * vec4f(p, 1.0); }
   return frame.viewProjection * vec4f(p, 1.0);
 }

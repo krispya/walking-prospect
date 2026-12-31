@@ -291,6 +291,7 @@ fn childCover(id: f32) -> f32 {
 
 /** The number of a blade of grass. It is next to that of the ground, so that no line is drawn between them. */
 const GRASS_ID = 0.71;
+const WOOD_ID = 36.0;
 
 /**
  * The number of what is only half there. It is so far under all others that the least trace of it shows among them, and

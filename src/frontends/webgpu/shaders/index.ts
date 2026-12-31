@@ -5,6 +5,7 @@ import { RAINED } from '../frame.ts';
 import { faceAround, LEAST_MASS_DABS, LONE, MASS_DABS } from '../crowns.ts';
 import {
   CLUMP,
+  CORNER_BITS,
   FAR_SHADE_SHARE,
   LAST_BLADE,
   bankSight,
@@ -25,7 +26,7 @@ import { GIRTH_BITS, LIMB_PIECES, LIMB_SIDES } from '../meshes/plants.ts';
 import { LEVELS, SHORE_SIDES } from '../meshes/shore.ts';
 import { WIRE_HIGH } from '../meshes/structures.ts';
 import { BURST_SIDE } from '../pipelines.ts';
-import { FULL, type Quality } from '../quality.ts';
+import { FULL, type Lawn, type Quality } from '../quality.ts';
 import { TUFTS } from '../sprigs.ts';
 import { CLOSE, CLOSE_VIEW } from '../sun.ts';
 import { BUSH_STEMS } from '../twigs.ts';
@@ -58,6 +59,9 @@ import water from './water.wgsl?raw';
 
 export type Shaders = ReturnType<typeof writeShaders>;
 
+const writeLawn = ({ cell, inner, full, fades, reach, thins = 1e6 }: Lawn) =>
+  `Lawn(${[cell, inner, full, fades, reach, thins].map((v) => v.toFixed(2)).join(', ')})`;
+
 /** Tells the shaders all that is known about the land and the tier before they are compiled. */
 export function writeShaders(
   { area, creek: course, decks, pools }: Survey,
@@ -74,6 +78,7 @@ export function writeShaders(
     sparse,
     coarse,
     stream,
+    lawns,
   }: Quality,
   /** The radius of a limb too thin to leave a mark on each of the shadow maps. */
   twigs: readonly number[]
@@ -123,6 +128,8 @@ export function writeShaders(
     `const GIRTH_BITS: u32 = ${GIRTH_BITS}u;`,
     `const BLADES: u32 = ${blades}u;`,
     `const TILE: u32 = ${tile}u;`,
+    `const CORNER_BITS: u32 = ${CORNER_BITS}u;`,
+    `const LAWNS = array<Lawn, ${lawns.length}>(${lawns.map(writeLawn).join(', ')});`,
     `const LAST_BLADE: f32 = ${LAST_BLADE};`,
     `const BLOCK: u32 = ${area.block}u;`,
     `const TWIGS = ${vector([0, ...twigs])};`,

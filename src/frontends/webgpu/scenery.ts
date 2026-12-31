@@ -14,6 +14,8 @@ import {
   bladesAt,
   clumpShare,
   countedAs,
+  drawnAs,
+  drawnFor,
   FAR_SHADE_SHARE,
   finestLimb,
   grainOf,
@@ -461,7 +463,7 @@ export function drawScenery(
       const [from, indices] = limb.ranges[limbShape(isShade ? away * 2 : away, sparse)]!;
       if (!thick) continue;
       choose(pipelines.near.limb, solids.limb, away);
-      pass.drawIndexed(indices, thick, from, 0, first);
+      pass.drawIndexed(indices, thick, from, drawnFor(shade), first);
     }
 
     // Near the child the sun comes through between the leaves
@@ -470,11 +472,12 @@ export function drawScenery(
       pass.setVertexBuffer(0, trees.massBuffer);
       pass.setIndexBuffer(scenery.quads, 'uint16');
       for (const { away, first, count, grain = 1 } of inSight(trees.masses)) {
-        const next = !isShade && isMassDab(away, sparse) ? pipelines.dabs.mass : solids.mass;
+        const isPlain = !isShade && isMassDab(away, sparse);
+        const next = isPlain ? pipelines.dabs.mass : solids.mass;
         if (next !== pipeline) pass.setPipeline((pipeline = next));
         const masses = Math.ceil(count * clumpShare(away / grain, sparse));
         const dabs = isShade ? LEAST_MASS_DABS : Math.ceil(massDabs(away));
-        pass.drawIndexed(6 * dabs, masses, 0, 0, first);
+        pass.drawIndexed(6 * dabs, masses, 0, drawnFor(shade, isPlain), first);
       }
     }
 
@@ -488,11 +491,12 @@ export function drawScenery(
       range.isLone && !isShade ? { ...range, away: range.away / coarse } : range
     );
     for (const { away, first, count, grain = 1, isLone } of isRough ? [] : leaves) {
-      const next = !isShade && isDab(away / grain, sparse) ? pipelines.dabs.leaf : solids.leaf;
+      const isPlain = !isShade && isDab(away / grain, sparse);
+      const next = isPlain ? pipelines.dabs.leaf : solids.leaf;
       if (next !== pipeline) pass.setPipeline((pipeline = next));
       const clumps = Math.ceil(count * clumpShare(away / grain, sparse) * share);
       const dabs = Math.ceil(leafDabs(isLone && !isShade ? loneLeaves : most, away));
-      pass.drawIndexed(6 * dabs, clumps, 0, 0, first);
+      pass.drawIndexed(6 * dabs, clumps, 0, drawnFor(shade, isPlain), first);
     }
 
     // What the leaves are on, as far off as anybody sees it
@@ -689,14 +693,14 @@ export function drawGrass(
   mown: readonly Mown[]
 ) {
   pass.setVertexBuffer(0, tiles);
-  let last: number | undefined;
+  let last: boolean | undefined;
   for (const { lawn, first, count, tufts } of mown) {
-    const { isCards } = lawns[lawn]!;
-    if (lawn !== last) {
-      pass.setPipeline(grass[lawn]!);
+    const isCards = !!lawns[lawn]!.isCards;
+    if (isCards !== last) {
+      pass.setPipeline((isCards ? grass.cards : grass.blades)!);
       pass.setIndexBuffer(isCards ? quads : blades, 'uint16');
-      last = lawn;
+      last = isCards;
     }
-    pass.drawIndexed(tufts * (isCards ? 6 : 9), count, 0, 0, first);
+    pass.drawIndexed(tufts * (isCards ? 6 : 9), count, 0, drawnAs(lawn), first);
   }
 }

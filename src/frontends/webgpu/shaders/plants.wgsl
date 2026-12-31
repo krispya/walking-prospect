@@ -65,7 +65,7 @@ fn leafCorner(corner: u32) -> vec2f {
 
 /** How long and wide a dab is. A plain one is a stroke of the brush, or trees would have the corners of a box. */
 fn strokeOf() -> vec2f {
-  return select(vec2f(1.0, 0.9), vec2f(1.15, 0.56), DAB && VIEW == 0u);
+  return select(vec2f(1.0, 0.9), vec2f(1.15, 0.56), isDab);
 }
 
 /** Leaves have numbers under nothing, for them to be told from what has a flat side. See nooks.wgsl. */
@@ -95,7 +95,7 @@ fn leavesFrom(p: vec3f, isLone: bool) -> f32 {
 }
 
 fn whoLooks() -> vec3f {
-  return select(frame.camera.xyz, frame.child.xyz, VIEW > 0u);
+  return select(frame.camera.xyz, frame.child.xyz, viewer > 0u);
 }
 
 /** How many clumps of leaves are left, of all there are. */
@@ -110,7 +110,7 @@ fn grainOf(size: f32) -> f32 {
 
 /** The radius of the thinnest limb worth drawing. */
 fn finestLimb(away: f32) -> f32 {
-  return max(select(0.0, away * 0.0004, frame.detail.y < 1e6), TWIGS[VIEW]);
+  return max(select(0.0, away * 0.0004, frame.detail.y < 1e6), TWIGS[viewer]);
 }
 
 /** How wide a pixel is out where something stands, in metres. */
@@ -121,7 +121,19 @@ fn pixelAt(p: vec3f) -> f32 {
 }
 
 // Whether each is a plain dab, for those too far off to tell the leaves of
-override DAB: bool = false;
+var<private> isDab: bool;
+
+/**
+ * Which corner of its mesh this is. The same shader draws for the eye, for either shadow map and in dabs, for
+ * Safari takes a tenth of a second over each that it is given. Which of those it is comes with the number of the
+ * corner, far above any that a mesh has. In step with drawnFor in detail.ts.
+ */
+fn cornerOf(vertex: u32) -> u32 {
+  let drawn = vertex >> CORNER_BITS;
+  isDab = drawn == 3u;
+  viewer = select(drawn, 0u, isDab);
+  return vertex & ((1u << CORNER_BITS) - 1u);
+}
 
 struct Shoot {
   foot: vec3f,
@@ -171,12 +183,13 @@ fn leafVertex(
   @location(1) facing: u32,
   @location(2) more: u32,
   @location(3) twig: vec2u,
-  @builtin(vertex_index) index: u32,
+  @builtin(vertex_index) vertex: u32,
   @builtin(instance_index) instance: u32
 ) -> PlantOut {
+  let index = cornerOf(vertex);
   let middle = vec3f(AREA.x + f32(packed.x) / 64.0, f32(packed.y) / 256.0 - BELOW, AREA.y + f32(packed.z) / 64.0);
   let kind = packed.w & (LONE - 1u);
-  let isLone = (packed.w & LONE) != 0u && VIEW == 0u;
+  let isLone = (packed.w & LONE) != 0u && viewer == 0u;
   let size = f32(packed.w >> 8u) * 0.02;
   let around = unpack4x8snorm(facing).xyz;
   let state = unpack4x8unorm(more);
@@ -188,13 +201,13 @@ fn leafVertex(
   // Fewer, larger dabs further off. The last of them shrinks away rather than going out.
   let away = leavesFrom(middle, isLone);
   // Whole clumps go too in the end, from the last in the block, and the rest grow to cover for them
-  let share = clumpShare(away / grainOf(size)) * select(1.0, FAR_SHADE_SHARE, VIEW > 1u);
+  let share = clumpShare(away / grainOf(size)) * select(1.0, FAR_SHADE_SHARE, viewer > 1u);
   let stays = saturate((1.2 * share - f32(more >> 16u) / 65535.0) / (0.2 * share));
   if (stays <= 0.0) { return hidden(); }
   // A shadow needs only a few of them, if each is larger. In the far one what is inside the crowns
   // throws most of it.
   let all = select(LEAVES, LONE_LEAVES, isLone);
-  let most = f32(array<u32, 3>(all, SHADE_LEAVES, u32(LEAST_LEAF_DABS))[VIEW]);
+  let most = f32(array<u32, 3>(all, SHADE_LEAVES, u32(LEAST_LEAF_DABS))[viewer]);
   let count = clamp(most * pow(15.0 / max(away, 15.0), 0.92), LEAST_LEAF_DABS, most);
   let kept = saturate(count - f32(leaf));
   let seed = hash1(instance * 61u + leaf * 7919u + 11u);
@@ -280,7 +293,7 @@ fn leafVertex(
   if (isLevel && !isBloom) { foot -= axis * long * 0.5; }
   // A square that a sprig is cut out of. Far off its shadow is only a blot, about as large.
   let square = vec2f(f32(index & 1u), f32((index >> 1u) & 1u) - 0.5);
-  let corner = select(square, leafCorner(index & 3u), VIEW > 1u || DAB);
+  let corner = select(square, leafCorner(index & 3u), viewer > 1u || isDab);
   let wind = windAt(foot) * (0.12 + 0.25 * state.y) * min(1.0, size);
   let stroke = strokeOf();
   let p = foot + axis * corner.x * long * stroke.x + side * corner.y * long * stroke.y
@@ -301,6 +314,7 @@ fn leafVertex(
   out.id = leafyId(kind, own);
   out.sprig = vec2f(square.x, square.y * 0.9);
   out.leaf = vec2f(sprigOf(kind, seed, looks, isBloom), seed);
+  if (isDab) { out.color *= vec4f(vec3f(mix(0.85, 1.15, seed)), 1.0); }
   return out;
 }
 
@@ -309,7 +323,7 @@ fn leafVertex(
  * twice as many. Its shadow needs only to know how wide its leaves are.
  */
 fn sprigOf(kind: u32, seed: f32, looks: Foliage, isBloom: bool) -> f32 {
-  if (VIEW > 0u) { return looks.wide; }
+  if (viewer > 0u) { return looks.wide; }
   let number = u32(seed * 4096.0);
   let layer = select(kind * SPRIGS + number % SPRIGS, looks.bunch, isBloom);
   return f32(layer + 1u) * select(1.0, -1.0, (number / SPRIGS) % 2u == 1u);
@@ -323,9 +337,10 @@ fn massVertex(
   @location(2) more: u32,
   // How large the clumps round it are
   @location(3) clump: u32,
-  @builtin(vertex_index) index: u32,
+  @builtin(vertex_index) vertex: u32,
   @builtin(instance_index) instance: u32
 ) -> PlantOut {
+  let index = cornerOf(vertex);
   let middle = vec3f(AREA.x + f32(packed.x) / 64.0, f32(packed.y) / 256.0 - BELOW, AREA.y + f32(packed.z) / 64.0);
   let kind = packed.w & 255u;
   let around = unpack4x8snorm(facing).xyz;
@@ -341,10 +356,10 @@ fn massVertex(
   let whole = f32(packed.w >> 8u) * 0.02 * inverseSqrt(min(1.0, 1.1 * share));
   let radius = whole * stays;
   let dab = index >> 2u;
-  let count = select(max(f32(LEAST_MASS_DABS), f32(MASS_DABS) * pow(15.0 / max(away, 15.0), 0.92)), f32(LEAST_MASS_DABS), VIEW > 0u);
+  let count = select(max(f32(LEAST_MASS_DABS), f32(MASS_DABS) * pow(15.0 / max(away, 15.0), 0.92)), f32(LEAST_MASS_DABS), viewer > 0u);
   // The back of it is never seen, so each goes to whichever end of its line is in front. It is too
   // small to see while it changes over.
-  let front = dot(DAB_WAYS[dab], normalize(select(frame.camera.xyz - middle, frame.sun.xyz, VIEW > 0u)));
+  let front = dot(DAB_WAYS[dab], normalize(select(frame.camera.xyz - middle, frame.sun.xyz, viewer > 0u)));
   let toward = DAB_WAYS[dab] * select(-1.0, 1.0, front > 0.0);
   let kept = saturate(count - f32(dab)) * smoothstep(0.0, 0.12, abs(front));
   if (radius * kept <= 0.0) { return hidden(); }
@@ -355,7 +370,7 @@ fn massVertex(
   let axis = normalize(cross(normal, vec3f(s.y, s.z, s.x)) + vec3f(0.0, -looks.droop, 0.0));
   let side = normalize(cross(axis, normal));
   let square = vec2f(f32(index & 1u), f32((index >> 1u) & 1u) - 0.5);
-  let corner = select(square, leafCorner(index & 3u), VIEW > 1u || DAB);
+  let corner = select(square, leafCorner(index & 3u), viewer > 1u || isDab);
   // Close by, its leaves are as large as those outside it. Further off it has only to be solid.
   let fine = mix(min(1.0, looks.long * 1.4 / whole), 1.0, smoothstep(34.0, 90.0, away));
   let long = radius * 1.5 * fine * sqrt(f32(MASS_DABS) / count) * kept * mix(0.8, 1.2, s.x + 0.5);
@@ -377,6 +392,7 @@ fn massVertex(
   out.sprig = vec2f(square.x, square.y * 0.9);
   out.leaf = vec2f(sprigOf(kind, s.y + 0.5, looks, false), s.y + 0.5);
   out.other = out.color.rgb * 1.15;
+  if (isDab) { out.color *= vec4f(vec3f(mix(0.85, 1.15, out.leaf.y)), 1.0); }
   return out;
 }
 
@@ -476,21 +492,14 @@ fn barkAt(p: vec3f, normal: vec3f, kind: u32, girth: f32) -> Bark {
   return out;
 }
 
-@fragment
-fn plantFragment(in: PlantOut) -> SceneOut {
-  return paintPlant(in);
-}
+/** What there is to know of a pixel of a plant before there is any light on it. */
+struct Look {
+  it: Lit,
+  gloss: f32,
+};
 
-/** The same for what may be in the way. What is all there hides the rest of the world before it is painted, and this does not. */
-@fragment
-fn nearPlantFragment(in: PlantOut) -> LeafOut {
-  let solid = solidAt(in.world, LEAFY);
-  let left = leftOf(in.clip.xy, solid);
-  if (left == 0u) { discard; }
-  return keepOnly(paintPlant(in), left, solid);
-}
-
-fn paintPlant(in: PlantOut) -> SceneOut {
+/** Wood, blades of grass, and whatever is only a dab. */
+fn lookPlain(in: PlantOut) -> Look {
   var it: Lit;
   it.color = in.color.rgb;
   it.n = normalize(in.normal.xyz);
@@ -504,13 +513,24 @@ fn paintPlant(in: PlantOut) -> SceneOut {
     it.wander = bark.ridge;
     gloss = bark.gloss;
   }
+  return Look(it, gloss);
+}
+
+fn paintPlant(in: PlantOut, look: Look) -> SceneOut {
+  var it = look.it;
   it.sun = sunOnLeaf(in.world);
   var out: SceneOut;
   out.color = vec4f(haze(lightUp(in.world, it), in.world), 0.0);
   out.surface = vec4f(it.n.xz, in.id, 1.0 / in.clip.w);
   out.velocity = motionVector(in.clip.xy, in.previous);
-  out.gloss = vec2f(gloss, 0.0);
+  out.gloss = vec2f(look.gloss, 0.0);
   return out;
+}
+
+/** What is solid all over hides the rest of the world before it is painted. A sprig from far off is one flat dab for that. */
+@fragment
+fn plantFragment(in: PlantOut) -> SceneOut {
+  return paintPlant(in, lookPlain(in));
 }
 
 struct LeafOut {
@@ -552,43 +572,57 @@ fn coverMask(cover: f32) -> u32 {
   return array<u32, 5>(0u, 1u, 9u, 7u, 15u)[u32(saturate(cover) * 4.0 + 0.5)];
 }
 
-@fragment
-fn leafFragment(in: PlantOut) -> LeafOut {
-  let sprig = textureSample(sprigs, smoothly, vec2f(in.sprig.x, in.sprig.y * sign(in.leaf.x) / 0.9 + 0.5), u32(abs(in.leaf.x) - 0.5));
-  var out: LeafOut;
-  let solid = solidAt(in.world, LEAFY);
-  out.mask = coverMask(sprig.r) & leftOf(in.clip.xy, solid);
-  if (out.mask == 0u) { discard; }
+/** A sprig of leaves or flowers, from the picture of it. */
+fn lookLeafy(in: PlantOut, sprig: vec4f) -> Look {
   var it: Lit;
   it.color = colorOf(in.color.rgb, in.other, sprig.a) * mix(0.76, 1.24, sprig.g) * (1.0 + 0.24 * sprig.b);
   it.n = normalize(in.normal.xyz);
   it.open = in.normal.w;
   it.thin = in.color.a;
   it.wander = sprig.g;
-  it.sun = sunOnLeaf(in.world);
-  out.color = vec4f(haze(lightUp(in.world, it), in.world), 0.0);
-  out.surface = vec4f(it.n.xz, idOf(in.id, solid), 1.0 / in.clip.w);
-  out.velocity = motionVector(in.clip.xy, in.previous);
-  out.gloss = vec2f(0.0);
-  return out;
+  return Look(it, 0.0);
 }
 
-/** A sprig from far off is one flat dab. With nothing cut out of it, what it hides costs nothing. */
-@fragment
-fn dabFragment(in: PlantOut) -> SceneOut {
+/** A card of grass, from the picture on it. */
+fn lookGrassy(in: PlantOut, tuft: vec4f) -> Look {
+  let own = saturate(tuft.g * 0.8 + in.leaf.y * 0.2);
+  let t = in.sprig.y;
   var it: Lit;
-  it.color = in.color.rgb * mix(0.85, 1.15, in.leaf.y);
-  it.n = normalize(in.normal.xyz);
-  it.open = in.normal.w;
-  it.thin = in.color.a;
-  it.wander = 0.5;
-  it.sun = sunOnLeaf(in.world);
-  var out: SceneOut;
-  out.color = vec4f(haze(lightUp(in.world, it), in.world), 0.0);
-  out.surface = vec4f(it.n.xz, in.id, 1.0 / in.clip.w);
-  out.velocity = motionVector(in.clip.xy, in.previous);
-  out.gloss = vec2f(0.0);
-  return out;
+  // The picture has some of the shade already, and the foot of a short one would show as a line
+  let clump = grassColor(t, own, in.color.r, tuft.a) * mix(0.82, 1.18, tuft.g);
+  it.color = mix(clump, amongBlades(clump, t, in.color.g, tuft.b), 0.6 * smoothstep(0.10, 0.45, in.color.g));
+  it.n = normalize(vec3f(tuft.g - 0.5, 1.2, in.leaf.y - 0.5));
+  it.open = in.normal.w * mix(0.56, 1.0, t) * mix(0.75, 1.0, tuft.b);
+  it.thin = 0.52 * t;
+  it.wander = own;
+  return Look(it, 0.0);
+}
+
+/**
+ * Whatever has holes in it: sprigs, cards of grass, and wood that may be in the way. None of it hides anything before
+ * it is painted, so it is all kept apart from what does. The most of each is the light on it, and in one shader that
+ * is compiled once.
+ */
+@fragment
+fn cutFragment(in: PlantOut) -> LeafOut {
+  let isWood = in.id == WOOD_ID;
+  let isGrass = in.id == GRASS_ID;
+  let isSprig = !isWood && !isGrass;
+  let uv = select(in.sprig, vec2f(in.sprig.x, in.sprig.y * sign(in.leaf.x) / 0.9 + 0.5), isSprig);
+  let picture = textureSample(sprigs, smoothly, uv, select(FIRST_TUFT + u32(in.leaf.x), u32(abs(in.leaf.x) - 0.5), isSprig));
+  // Nobody looks through the grass, which is low
+  let solid = select(solidAt(in.world, LEAFY), 1.0, isGrass);
+  let left = leftOf(in.clip.xy, solid) & select(coverMask(picture.r), 0xfu, isWood);
+  if (left == 0u) { discard; }
+  var look: Look;
+  if (isSprig) {
+    look = lookLeafy(in, picture);
+  } else if (isGrass) {
+    look = lookGrassy(in, picture);
+  } else {
+    look = lookPlain(in);
+  }
+  return keepOnly(paintPlant(in, look), left, solid);
 }
 
 /** Which way a limb goes at one of its ends, from twelve bits. In step with packWay in boughs.ts. */
@@ -693,7 +727,7 @@ fn twigVertex(
   out.previous = frame.previousViewProjection * vec4f(p, 1.0);
   out.normal = vec4f(normalize(side * hand + toEye * 0.8), 0.5);
   out.color = vec4f(barkOf(kind) * 0.9, 0.0);
-  out.id = 36.0;
+  out.id = WOOD_ID;
   out.leaf = vec2f(f32(kind), girth);
   return out;
 }
@@ -704,8 +738,9 @@ fn limbVertex(
   @location(0) foot: vec4u,
   @location(1) tip: vec4u,
   @location(2) more: u32,
-  @builtin(vertex_index) index: u32
+  @builtin(vertex_index) vertex: u32
 ) -> PlantOut {
+  let index = cornerOf(vertex);
   let a = vec3f(AREA.x + f32(foot.x) / 64.0, f32(foot.y) / 256.0 - BELOW, AREA.y + f32(foot.z) / 64.0);
   let b = vec3f(AREA.x + f32(tip.x) / 64.0, f32(tip.y) / 256.0 - BELOW, AREA.y + f32(tip.z) / 64.0);
   let kind = more & (SWELLING - 1u);
@@ -730,10 +765,10 @@ fn limbVertex(
   let finest = finestLimb(awayFrom(a));
   let girth = f32(foot.w & ((1u << GIRTH_BITS) - 1u)) / 8192.0;
   // The wood of a sapling counts as thicker than it is, for all of it not to go at once. See countedAs in detail.ts.
-  let counts = girth * select(1.0, exp2(0.5 * f32(foot.w >> GIRTH_BITS)), VIEW == 0u);
+  let counts = girth * select(1.0, exp2(0.5 * f32(foot.w >> GIRTH_BITS)), viewer == 0u);
   let stays = select(1.0, smoothstep(finest * 0.8, finest * 1.3, counts), finest > 0.0);
   // What is left is a pixel wide at the least, or it would be drawn in pieces
-  let thinnest = select(0.0, 0.55 * pixelAt(at), VIEW == 0u && frame.detail.y < 1e6);
+  let thinnest = select(0.0, 0.55 * pixelAt(at), viewer == 0u && frame.detail.y < 1e6);
   let taper = select(end, 1.0 - rest * rest * rest, swells);
   let radius = max(mix(girth, f32(tip.w) / 8192.0, taper), thinnest) * stays;
   let knot = 1.0 + 0.16 * (noise(at.xz * 1.9 + at.y * 1.3 + out_.xz * 0.7) - 0.5);
@@ -744,7 +779,7 @@ fn limbVertex(
   out.previous = frame.previousViewProjection * vec4f(p, 1.0);
   out.normal = vec4f(out_, 0.62);
   out.color = vec4f(barkOf(kind) * mix(0.8, 1.15, noise(vec2f(angle * 4.0, at.y * 5.0))), 0.0);
-  out.id = 36.0;
+  out.id = WOOD_ID;
   out.leaf = vec2f(f32(kind), girth);
   return out;
 }
@@ -756,19 +791,21 @@ fn limbVertex(
 // that keeps ahead of whoever walks, however soft it is. A blade that is there from far off to close
 // by, a little narrower with every step, is not seen to do anything.
 
-override CELL: f32 = 0.3;
-// How far off a lawn starts to come up and is all there, and where it starts to go and is all gone
-override INNER: f32 = 0.0;
-override FULL: f32 = 0.0;
-override FADES: f32 = 6.0;
-override REACH: f32 = 10.0;
-// Where the blades begin to thin out. In step with bladeShare in detail.ts.
-override THINS: f32 = 1e6;
+struct Lawn {
+  cell: f32,
+  // How far off it starts to come up and is all there, and where it starts to go and is all gone
+  inner: f32,
+  full: f32,
+  fades: f32,
+  reach: f32,
+  // Where the blades begin to thin out. In step with bladeShare in detail.ts.
+  thins: f32,
+};
 
 /** How far up a tuft is, by a number of its own. They come and go one by one, and not at a line. */
-fn rise(away: f32, own: f32) -> f32 {
-  let comes = select(1.0, saturate((1.4 * (away - INNER) / max(FULL - INNER, 0.01) - own) / 0.4), INNER > 0.0);
-  let goes = saturate((1.4 * (REACH - away) / (REACH - FADES) - own) / 0.4);
+fn rise(ring: Lawn, away: f32, own: f32) -> f32 {
+  let comes = select(1.0, saturate((1.4 * (away - ring.inner) / max(ring.full - ring.inner, 0.01) - own) / 0.4), ring.inner > 0.0);
+  let goes = saturate((1.4 * (ring.reach - away) / (ring.reach - ring.fades) - own) / 0.4);
   return min(comes, goes);
 }
 
@@ -854,22 +891,25 @@ fn grassColor(t: f32, seed: f32, unwatered: f32, old: f32) -> vec3f {
 fn grassVertex(
   // Which square of tufts this is, for the ones in sight
   @location(0) tile: vec2i,
-  @builtin(vertex_index) index: u32
+  @builtin(vertex_index) vertex: u32
 ) -> PlantOut {
+  // Which ring it is in comes as the view does for the rest
+  let ring = LAWNS[vertex >> CORNER_BITS];
+  let index = vertex & ((1u << CORNER_BITS) - 1u);
   let order = index / 5u;
   let corner = index % 5u;
   let plot = plotOf(order);
   let i = tile * i32(TILE) + vec2i(plot.xy);
   let salt = i32(order / (TILE * TILE)) * 53;
-  let root = (vec2f(i) + vec2f(hashCell(i.x + salt, i.y), hashCell(i.x, i.y + salt + 7)) * f32(plot.z)) * CELL;
+  let root = (vec2f(i) + vec2f(hashCell(i.x + salt, i.y), hashCell(i.x, i.y + salt + 7)) * f32(plot.z)) * ring.cell;
   let ray = root - frame.camera.xz;
   let away = length(ray);
   // From where it begins to narrow, it is gone in half as far again
-  let share = pow(THINS / max(away, 0.1), 1.7);
+  let share = pow(ring.thins / max(away, 0.1), 1.7);
   let rank = (f32(order) + hashCell(i.x + salt + 31, i.y + 47)) / f32(TILE * TILE * BLADES);
   let stays = saturate((LAST_BLADE * share - rank) / (0.7 * share));
   // Nothing that another ring draws
-  let up = rise(away, hashCell(i.x + salt + 57, i.y + 23));
+  let up = rise(ring, away, hashCell(i.x + salt + 57, i.y + 23));
   if (min(stays, up) <= 0.0) { return hidden(); }
 
   let seed = hashCell(i.x + salt + 19, i.y + 91);
@@ -916,13 +956,15 @@ fn grassVertex(
 
 /** A clump of grass too far off to see round: a card that faces the eye, more or less. See tuftAt. */
 @vertex
-fn swathVertex(@location(0) tile: vec2i, @builtin(vertex_index) index: u32) -> PlantOut {
+fn swathVertex(@location(0) tile: vec2i, @builtin(vertex_index) vertex: u32) -> PlantOut {
+  let ring = LAWNS[vertex >> CORNER_BITS];
+  let index = vertex & ((1u << CORNER_BITS) - 1u);
   let tuft = index >> 2u;
   let i = tile * i32(TILE) + vec2i(vec2u(tuft % TILE, tuft / TILE));
-  let root = (vec2f(i) + vec2f(hashCell(i.x, i.y), hashCell(i.x, i.y + 7))) * CELL;
+  let root = (vec2f(i) + vec2f(hashCell(i.x, i.y), hashCell(i.x, i.y + 7))) * ring.cell;
   let ray = root - frame.camera.xz;
   let away = length(ray);
-  let up = rise(away, hashCell(i.x + 57, i.y + 23));
+  let up = rise(ring, away, hashCell(i.x + 57, i.y + 23));
   if (up <= 0.0) { return hidden(); }
   let seed = hashCell(i.x + 19, i.y + 91);
   let stand = standAt(root, seed, 1.0);
@@ -933,7 +975,7 @@ fn swathVertex(@location(0) tile: vec2i, @builtin(vertex_index) index: u32) -> P
   let turn = atan2(ray.x, -ray.y) + (hashCell(i.x + 3, i.y + 5) - 0.5) * 1.1;
   // About as wide as it is tall, for its blades to look like the ones close by, but no wider than
   // there is room for beside the path
-  let width = min(max(CELL, stand.tall * mix(1.3, 1.8, hashCell(i.x + 83, i.y))), 2.0 * max(stand.room, 0.0) + 0.3);
+  let width = min(max(ring.cell, stand.tall * mix(1.3, 1.8, hashCell(i.x + 83, i.y))), 2.0 * max(stand.room, 0.0) + 0.3);
   let foot = root + vec2f(cos(turn), sin(turn)) * hand * width;
   let y0 = groundAt(foot);
   // Only the tallest of its blades reach the top of the card
@@ -951,29 +993,5 @@ fn swathVertex(@location(0) tile: vec2i, @builtin(vertex_index) index: u32) -> P
   // Turned over as often as not, for twice as many
   out.sprig = vec2f(select(0.5 + hand, 0.5 - hand, seed > 0.5), t);
   out.leaf = vec2f(floor(hashCell(i.x + 29, i.y + 61) * f32(TUFTS)), seed);
-  return out;
-}
-
-@fragment
-fn swathFragment(in: PlantOut) -> LeafOut {
-  let tuft = textureSample(sprigs, smoothly, in.sprig, FIRST_TUFT + u32(in.leaf.x));
-  var out: LeafOut;
-  out.mask = coverMask(tuft.r);
-  if (out.mask == 0u) { discard; }
-  let own = saturate(tuft.g * 0.8 + in.leaf.y * 0.2);
-  let t = in.sprig.y;
-  var it: Lit;
-  // The picture on the card has some of the shade already, and the foot of a short one would show as a line
-  let clump = grassColor(t, own, in.color.r, tuft.a) * mix(0.82, 1.18, tuft.g);
-  it.color = mix(clump, amongBlades(clump, t, in.color.g, tuft.b), 0.6 * smoothstep(0.10, 0.45, in.color.g));
-  it.n = normalize(vec3f(tuft.g - 0.5, 1.2, in.leaf.y - 0.5));
-  it.open = in.normal.w * mix(0.56, 1.0, t) * mix(0.75, 1.0, tuft.b);
-  it.thin = 0.52 * t;
-  it.wander = own;
-  it.sun = sunOnLeaf(in.world);
-  out.color = vec4f(haze(lightUp(in.world, it), in.world), 0.0);
-  out.surface = vec4f(it.n.xz, in.id, 1.0 / in.clip.w);
-  out.velocity = motionVector(in.clip.xy, in.previous);
-  out.gloss = vec2f(0.0);
   return out;
 }
