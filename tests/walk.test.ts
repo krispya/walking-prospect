@@ -95,7 +95,7 @@ await test('the camera and the boy watch the ground until the color comes in', a
     }
   );
   // The lines are well ahead of it
-  assert.ok(painting().lines > 0.2, `${painting().lines} of the lines are there`);
+  assert.ok(painting().lines > 0.35, `${painting().lines} of the lines are there`);
 
   until(() => painting().color > 0.5);
   const midway = camera();
@@ -425,15 +425,18 @@ await test('walking draws the lines, then the color, and paints the child last',
   assert.ok(lines < 0.05 && color < 0.01 && child < 0.01);
 });
 
-await test('the paper is not white for long, with nobody steering', async (t) => {
+await test('the paper is white for ten seconds with nobody steering, and not for much longer', async (t) => {
   const { world, run } = await scene(t);
-  run(5);
-  const early = world.get(Painting)!;
-  assert.ok(early.lines > 0.5 && early.color > 0.02, `${early.lines} drawn, ${early.color} painted`);
-  run(10);
-  assert.ok(world.get(Painting)!.color > 0.97, 'the picture is not there after 15 s');
+  const painting = () => world.get(Painting)!;
+  run(9);
+  assert.ok(painting().color < 0.01, `${painting().color} of the color is there after 9 s`);
+  assert.ok(painting().lines > 0.5, `only ${painting().lines} of the lines are there after 9 s`);
+  run(2);
+  assert.ok(painting().color > 0.02, 'there is no color after 11 s');
+  run(12);
+  assert.ok(painting().color > 0.97, 'the picture is not there after 23 s');
   run(6);
-  assert.ok(world.get(Painting)!.child > 0.97, 'the child is not painted after 21 s');
+  assert.ok(painting().child > 0.97, 'the child is not painted after 29 s');
 });
 
 await test('the paper stays white until there are trees to paint, however far the child has gone', async (t) => {
