@@ -335,7 +335,7 @@ export async function createScenery(
     moss: {
       blocks: moss.blocks,
       indices: upload('Moss', moss.indices, INDEX),
-      layers: mossLayers(quality.samples),
+      layers: mossLayers(quality.isLight),
     },
     shore: {
       blocks: mesh.creek.shore.blocks,

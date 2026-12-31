@@ -22,6 +22,8 @@ export const getPictureFormat = (isLight: boolean): GPUTextureFormat =>
 /** The same once they are painted, with a little to spare for the upscaler to work from. */
 export const getPaintedFormat = (isLight: boolean): GPUTextureFormat =>
   isLight ? 'rgb10a2unorm' : HDR_FORMAT;
+/** What the upscaler is told to take from this frame alone. */
+export const QUICK_FORMAT: GPUTextureFormat = 'r8unorm';
 /** How dark it is in the nooks. */
 export const NOOKS_FORMAT: GPUTextureFormat = 'r8unorm';
 export const DEPTH_FORMAT: GPUTextureFormat = 'depth24plus';
@@ -162,11 +164,10 @@ export function createTurns(
 export async function createPipelines(
   { device, format }: Gpu,
   layouts: Layouts,
-  { samples, upscaling, steps, lawns }: Quality,
+  { samples, isLight, upscaling, steps, lawns }: Quality,
   shaders: Shaders,
   track?: Track
 ) {
-  const isLight = steps.length > 0;
   const inTurn = createTurns(device, track);
   const drawWith = (made: GPURenderPipelineDescriptor) =>
     inTurn(() => device.createRenderPipelineAsync(made));
@@ -340,7 +341,7 @@ export async function createPipelines(
         paintModule,
         ['paintVertex', 'paintFragment'],
         layout(layouts.frame, layouts.paint),
-        { format: getPaintedFormat(isLight) }
+        [{ format: getPaintedFormat(isLight) }, ...(movement ? [{ format: QUICK_FORMAT }] : [])]
       ),
       Promise.all(['burst', 'spray', 'fall'].map((name) => drawRain(name))),
       drawScreen('Present', postModule, ['vs', 'fsPresent'], 'auto', { format }),

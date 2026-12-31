@@ -6,6 +6,7 @@ import {
   GLOSS_FORMAT,
   HDR_FORMAT,
   NOOKS_FORMAT,
+  QUICK_FORMAT,
   VELOCITY_FORMAT,
 } from './pipelines.ts';
 import { getRenderSize } from './quality.ts';
@@ -44,10 +45,11 @@ export function createTargets(renderer: RendererContext, width: number, height: 
   const velocity = isTemporal ? texture('Velocity', VELOCITY_FORMAT) : undefined;
   const gloss = texture('Gloss', GLOSS_FORMAT);
   const lit = texture('Lit', HDR_FORMAT);
-  const isLight = quality.steps.length > 0;
+  const { isLight } = quality;
   const picture = texture('Picture', getPictureFormat(isLight));
   const strokes = texture('Strokes', getPictureFormat(isLight));
   const painted = texture('Painted', getPaintedFormat(isLight));
+  const quick = isTemporal ? texture('Quick', QUICK_FORMAT) : undefined;
   const depth = texture('Depth', DEPTH_FORMAT, samples);
   const scene = [color, surface, velocity, gloss].map(
     (target): GPURenderPassColorAttachment | null => {
@@ -117,10 +119,12 @@ export function createTargets(renderer: RendererContext, width: number, height: 
         color: GPUTexture;
         depth?: GPUTexture;
         velocity?: GPUTexture;
+        /** What is gone again in a moment. */
+        quick?: GPUTexture;
         presentGroup: GPUBindGroup;
       }
     | undefined;
-  if (upscaler && ratio > 1) {
+  if (upscaler) {
     upscaler.configure({
       displayWidth: width,
       displayHeight: height,
@@ -132,6 +136,7 @@ export function createTargets(renderer: RendererContext, width: number, height: 
       color: painted,
       depth: velocity && depth,
       velocity,
+      quick,
       presentGroup: group(present, [upscaler.output.createView(), linear]),
     };
     void upscaler.prepare().catch((error: unknown) => {
@@ -174,7 +179,7 @@ export function createTargets(renderer: RendererContext, width: number, height: 
     lit: [litView, pictureView],
     strokes: strokesView,
     strokesGroup: group(layouts.strokes, [pictureView, surfaceView, linear]),
-    painted: paintedView,
+    painted: quick ? [paintedView, quick.createView()] : [paintedView],
     glowViews,
     nooks: nooksView,
     nooksGroup: group(layouts.nooks, [surfaceView]),

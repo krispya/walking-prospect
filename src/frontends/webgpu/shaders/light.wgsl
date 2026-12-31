@@ -63,7 +63,7 @@ fn sunAt(p: vec3f, n: vec3f) -> f32 {
  * soft on it.
  */
 fn sunOnLeaf(p: vec3f) -> f32 {
-  return sunRead(p + frame.sun.xyz * 0.07, p + frame.sun.xyz * 0.30, select(4, 1, SAMPLES == 1u)) * pastChild(p);
+  return sunRead(p + frame.sun.xyz * 0.07, p + frame.sun.xyz * 0.30, LEAF_READS) * pastChild(p);
 }
 
 /** From a point a little off the surface, and one further off it for the wider and coarser view. */

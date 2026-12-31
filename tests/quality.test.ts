@@ -71,12 +71,14 @@ await test('no blade of grass is left out while there is still some of it to see
   assert.equal(bladesAt(bladeLevel(60, Infinity), most), most);
 });
 
-await test('each step of the mobile ladder is less work than the one before', () => {
+await test('each step of a ladder is less work than the one before', () => {
   const costs = MOBILE.steps.map(getStepCost);
   assert.ok(MOBILE.step < costs.length);
   assert.ok(MOBILE.steps.every((ratio) => ratio > 1));
   assert.ok(costs.every((cost, i) => i === 0 || cost < costs[i - 1]!));
-  assert.equal(FULL.steps.length, 0);
+  const full = FULL.steps.map(getStepCost);
+  assert.ok(FULL.step < full.length);
+  assert.ok(full.every((cost, i) => i === 0 || cost < full[i - 1]!));
 });
 
 /** A governor that has seen its first frame, so that sixty more fill a window. */
@@ -132,6 +134,21 @@ await test('a display held to thirty frames a second does not cost resolution', 
   const { clock, governor } = begin(HALVING, 2);
   // Every frame is late, but the GPU is idle for most of each one.
   assert.ok(run(governor, clock, 33.4, 30, 7) <= 2);
+});
+
+await test('frames that are all a little slow cost a step, though none is late', () => {
+  const { clock, governor } = begin(HALVING, 1);
+  // Fifty-five to the second, on a display that waits for them
+  assert.equal(run(governor, clock, 18.2, 1, 17), 2);
+  assert.equal(run(governor, clock, SMOOTH, 20, 14), 2);
+});
+
+await test('a display with fifty refreshes to the second does not cost resolution', () => {
+  const { clock, governor } = begin(HALVING, 1);
+  assert.equal(run(governor, clock, 20, 1, 16.7), 2);
+  // It was no faster for that
+  assert.equal(run(governor, clock, 20, 1, 16.7), 1);
+  assert.ok(run(governor, clock, 20, 60, 16.7) <= 1);
 });
 
 await test('a finer step the GPU times do not vouch for is tried after a longer smooth spell', () => {

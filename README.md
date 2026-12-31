@@ -49,6 +49,8 @@ The lines spread out from the child as they walk, and are held back to where all
 
 The ring before the walk is mostly for the shaders, which a browser compiles the first time it gets them. In Safari nothing else is answered while one of them compiles, neither a frame nor a buffer, and it gives up on an answer after a quarter of a minute. So they go one at a time, the walk begins when they are done, and the trees are planted meanwhile. See `createTurns` in `src/frontends/webgpu/pipelines.ts`. Most of what there is to compile in any of them is the light, so all that grows has two between them: one for what is solid, and one for what has holes in it.
 
+It is made to run at 60 frames a second. When frames come late, or all of them a little slowly, fewer pixels are drawn, and more again when there is time to spare. The edges are smoothed over a few frames, on a phone and on a desk alike. Four samples to a pixel would do that too, and `?samples=4` brings them back to compare, but Safari takes eight times as long over the scene with them. See `src/frontends/webgpu/governor.ts` and `quality.ts`.
+
 A build puts a mark in the name of every file that goes by what is in it, and the browser keeps the files under those names. Someone who comes back only downloads what has changed, however often a new version is published. If the signal drops, whatever was on its way is asked for again. If the picture is held up for more than a few seconds a line at the foot of the view says what it waits for, and if something fails, what that was.
 
 ## How the water runs

@@ -159,8 +159,14 @@ fn findEdges(uv: vec2f, reach: vec2f) -> Edges {
   return out;
 }
 
+struct Painted {
+  @location(0) color: vec4f,
+  // What is gone again in a moment, for the upscaler not to look for it in the frames before
+  @location(1) quick: f32,
+};
+
 @fragment
-fn paintFragment(in: PaintOut) -> @location(0) vec4f {
+fn paintFragment(in: PaintOut) -> Painted {
   let size = frame.viewport.xy;
   // Line widths follow the height of the picture, not its pixels
   let scale = size.y / 900.0;
@@ -287,5 +293,5 @@ fn paintFragment(in: PaintOut) -> @location(0) vec4f {
   picture *= 1.0 - settled * 0.42 * smoothstep(0.18, 0.62, dot(corner, corner) * 1.35);
   // A soft sky would come out in bands where each color has few steps. The upscaler takes the grain out.
   if (GRAIN > 0.0) { picture += GRAIN * (2.0 * hashCell(i32(in.clip.x), i32(in.clip.y) + i32(frame.camera.w * 60.0)) - 1.0); }
-  return vec4f(picture, 1.0);
+  return Painted(vec4f(picture, 1.0), saturate(wet * 5.0) * (1.0 - childHere) * (1.0 - settled));
 }

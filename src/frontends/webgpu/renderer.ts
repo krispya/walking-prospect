@@ -89,7 +89,7 @@ export type RendererContext = {
   quality: Quality;
   /** Multisampling of the scene pass. */
   samples: number;
-  /** Brings the frame up to display size, on a tier that draws below it. */
+  /** Smooths the edges over a few frames, and brings what was drawn smaller up to the size of the display. */
   upscaler?: UpscalerCore;
   /** Keeps what a frame is drawn into from one step to the next. */
   pool: Pool;
@@ -129,7 +129,7 @@ export type RendererContext = {
 };
 
 /**
- * Only a tier that draws below display size downloads the upscaler. It compiles its passes once it is told
+ * Only a tier that puts its frames together from the ones before downloads the upscaler. It compiles its passes once it is told
  * the size of the view, with the first frame. Until it is ready, the smaller frame is stretched.
  */
 async function loadUpscaler({ device }: Gpu, quality: Quality, memory: Pool) {
@@ -584,6 +584,7 @@ export function drawFrame(renderer: RendererContext, world: World) {
         color: upscaled.color,
         depth: upscaled.depth,
         velocity: upscaled.velocity,
+        reactive: upscaled.quick,
         deltaTime: time.delta,
         reset: isCut || isResized,
       },

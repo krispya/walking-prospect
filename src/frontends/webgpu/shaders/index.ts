@@ -74,7 +74,7 @@ export function writeShaders(
     leafage,
     blades,
     tile,
-    steps,
+    isLight,
     sparse,
     coarse,
     stream,
@@ -83,8 +83,6 @@ export function writeShaders(
   /** The radius of a limb too thin to leave a mark on each of the shadow maps. */
   twigs: readonly number[]
 ) {
-  // Whether to take fewer samples of the picture, where hardly anyone could tell
-  const isLight = steps.length > 0;
   const { width, points } = decks[0]!;
   // It arches, and how far shows halfway along
   const [start, middle, end] = [0, (points.length - 1) / 2, points.length - 1].map((i) => points[i]!);
@@ -117,9 +115,10 @@ export function writeShaders(
     // Safari refuses a pipeline that sets an override its own shader never reads, so what is the
     // same for the whole scene is a constant
     `const BANK_SIGHT: f32 = ${bankSight(sparse, coarse).toFixed(1)};`,
-    `const MOSS_LAYERS: f32 = ${mossLayers(samples)};`,
+    `const MOSS_LAYERS: f32 = ${mossLayers(isLight)};`,
     `const SHORE_SIDES: f32 = ${SHORE_SIDES};`,
     `const SAMPLES: u32 = ${samples}u;`,
+    `const LEAF_READS: i32 = ${isLight ? 1 : 4};`,
     `const SHADE_SIZE: f32 = ${shadeSize}.0;`,
     `const LEAVES: u32 = ${leaves}u;`,
     `const LONE_LEAVES: u32 = ${loneLeaves}u;`,

@@ -6,7 +6,7 @@ import { seedRings } from './rings.ts';
 import { findTrodden, seedShore } from './shore.ts';
 
 /** Number of shells, from the tips of the moss down to the wet stone. */
-export const mossLayers = (samples: number) => (samples === 1 ? 5 : 10);
+export const mossLayers = (isLight: boolean) => (isLight ? 5 : 10);
 
 /** Lays the stones that stand in the stream, the gravel along it and the stretches of it that rain falls on. */
 export function* addCreek(builder: Builder, land: WholeLand, heightAt: LandMap['groundHeight']) {

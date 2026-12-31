@@ -39,8 +39,16 @@ export type Quality = {
    * stored from compute passes.
    */
   displayPasses: 'render' | 'compute';
-  /** Samples in each pixel of the scene pass. */
+  /**
+   * Samples in each pixel of the scene pass. Where frames are put together from the ones before, one is enough.
+   * Safari takes eight times as long over the scene with four.
+   */
   samples: 1 | 4;
+  /**
+   * Whether to read the shadows, the mirror and the paint in fewer places, and to keep colors in fewer bits, where
+   * hardly anyone could tell on so small a screen.
+   */
+  isLight: boolean;
   /**
    * The sizes the resolution governor moves between, finest first: display size over the size the
    * scene is drawn at. Empty draws every display pixel and skips the upscaler. The canvas is the
@@ -102,11 +110,13 @@ export const FULL: Quality = {
   name: 'full',
   maxPixelRatio: Infinity,
   maxBuffer: [2560, 1440],
-  upscaling: 'spatial',
+  upscaling: 'temporal',
   displayPasses: 'render',
-  samples: 4,
-  steps: [],
-  step: 0,
+  samples: 1,
+  isLight: false,
+  // The first is every pixel of the display, and only smooths what is drawn
+  steps: [1, 1.15, 1.3, 1.5, 1.75, 2, 2.5],
+  step: 3,
   shadeSize: 2048,
   sprigSize: 256,
   leaves: 26,
@@ -134,6 +144,7 @@ export const MOBILE: Quality = {
   upscaling: 'temporal',
   displayPasses: 'render',
   samples: 1,
+  isLight: true,
   steps: [1.5, 1.75, 2, 2.5, 3],
   step: 2,
   shadeSize: 1024,
@@ -168,7 +179,8 @@ const TIERS: Record<string, Quality> = { full: FULL, mobile: MOBILE };
  * A device held in the hand starts on the mobile tier and anything with a mouse gets the
  * full picture. The address can override the guess with `?quality=full` or `?quality=mobile`,
  * compare the two ways of upscaling with `?upscaling=spatial` or `?upscaling=temporal`,
- * and time the upscaler's compute form with `?passes=compute`.
+ * do without it, with four samples to a pixel, with `?samples=4`, and time its compute form with
+ * `?passes=compute`.
  */
 export function pickQuality(): Quality {
   const query = new URLSearchParams(location.search);
@@ -178,6 +190,7 @@ export function pickQuality(): Quality {
   const passes = query.get('passes');
   return {
     ...tier,
+    ...(query.get('samples') === '4' && { samples: 4, steps: [], step: 0 }),
     upscaling: upscaling === 'spatial' || upscaling === 'temporal' ? upscaling : tier.upscaling,
     displayPasses: passes === 'render' || passes === 'compute' ? passes : tier.displayPasses,
   };

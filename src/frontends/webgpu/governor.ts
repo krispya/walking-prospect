@@ -8,6 +8,15 @@ const STALL = 250;
 const WINDOW = 60;
 /** Step down when this share of a window was late. One frame in twelve reads as stutter. */
 const TOO_SLOW = 0.08;
+/**
+ * A display that waits for its frames shows each as soon as it is there, so none of them is late, and all of them
+ * are a little slow. This is how many times a refresh they may take on the whole.
+ */
+const DRAGGING = 1.04;
+/** What a step down has to make of that. If it does not, it is the display that is slow. */
+const HELPED = 0.98;
+/** Good for so many windows before that is asked again, and for twice as many each time after. */
+const BELIEVED = 10;
 /** A window this clean counts towards stepping back up. */
 const SMOOTH = 0.02;
 /** A finer step is tried soon if its GPU time is expected to stay under this share of a refresh. */
@@ -56,7 +65,9 @@ const PROVEN = 120;
  * that had to be left is tried again after twice as long each time, and after half as long
  * once it has held for a couple of minutes. After a change it judges nothing by the queue
  * until the queue has emptied of the old size, or the step it fell to would take the blame
- * for the one it left. The first `warmup` frames are not judged at all, and neither are
+ * for the one it left. It also drops a step when no frame is late and yet all of them are a little
+ * slow, but only for as long as that helps: a display with fifty refreshes to the second is not
+ * made faster by fewer pixels. The first `warmup` frames are not judged at all, and neither are
  * those it is told to `rest` for: pipelines are compiling, scenery is on its way in or the
  * picture has a new size, and the GPU is busy with what is not the picture.
  */
@@ -74,6 +85,12 @@ export function createGovernor(costs: readonly number[], start = 0, warmup = 0) 
   let work = 0;
   let works = 0;
   let behind = 0;
+  /** How long the frames took that were not late, and what they took before a step down that was only for that. */
+  let steady = 0;
+  let dragged = 0;
+  /** For how many windows more it is taken to be the display that is slow, and for how many the next time. */
+  let excused = 0;
+  let excuse = BELIEVED;
   /** How many times the usual wait each step asks before it is tried. */
   const waits = costs.map(() => 1);
   const report = { late: 0, gpu: 0, fps: 0, behind: 0 };
@@ -98,6 +115,7 @@ export function createGovernor(costs: readonly number[], start = 0, warmup = 0) 
     late = 0;
     lagging = 0;
     span = 0;
+    steady = 0;
     work = 0;
     works = 0;
     behind = 0;
@@ -144,6 +162,7 @@ export function createGovernor(costs: readonly number[], start = 0, warmup = 0) 
       frames++;
       span += interval;
       if (interval > LATE) late++;
+      else steady += interval;
       if (settling > 0) settling--;
 
       const gpu = works >= frames / 2 ? work / works : 0;
@@ -156,6 +175,7 @@ export function createGovernor(costs: readonly number[], start = 0, warmup = 0) 
       if (frames < WINDOW && !slow) return step;
 
       const share = late / frames;
+      const pace = frames > late ? steady / (frames - late) : 0;
       const trailing = lagging / frames;
       report.late = share;
       report.gpu = gpu;
@@ -165,11 +185,23 @@ export function createGovernor(costs: readonly number[], start = 0, warmup = 0) 
       late = 0;
       lagging = 0;
       span = 0;
+      steady = 0;
       work = 0;
       works = 0;
       behind = 0;
 
-      if (slow) {
+      if (excused > 0) excused--;
+      const isDragging = !slow && !idle && !excused && pace > DRAGGING * REFRESH;
+      if (isDragging && dragged && pace > HELPED * dragged) {
+        // Fewer pixels made no difference, so it may as well have them back
+        excused = excuse;
+        excuse *= 2;
+        dragged = 0;
+        move(step - 1);
+        return step;
+      }
+      dragged = isDragging && step < steps - 1 ? pace : 0;
+      if (slow || dragged) {
         if (step < steps - 1) {
           // This size did not hold, so it is left alone for longer the next time.
           waits[step] = Math.min(LONGEST, waits[step]! * 2);
@@ -178,7 +210,7 @@ export function createGovernor(costs: readonly number[], start = 0, warmup = 0) 
         good = 0;
         return step;
       }
-      if ((share > SMOOTH && !idle) || trailing > SMOOTH) {
+      if ((share > SMOOTH && !idle) || trailing > SMOOTH || isDragging) {
         good = 0;
         return step;
       }
