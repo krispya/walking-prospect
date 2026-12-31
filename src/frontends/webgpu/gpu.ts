@@ -16,25 +16,14 @@ export const VERTEX_LAYOUT: GPUVertexBufferLayout = {
   ],
 };
 
-/** Says that the device is gone or out of memory, and nothing is wrong with what was asked of it. */
+/** Says that the device is gone, and nothing is wrong with what was asked of it. */
 export class DeviceError extends Error {}
 export const LOST = 'The graphics device was lost. Reload to try again.';
 
 /**
- * The room in a buffer that was made mapped. Safari gives none at all to a buffer it could not
- * make, as when the device is gone or out of memory, and reports nothing. Left alone, the first
- * write into it fails with "Range consisting of offset and length are out of bounds".
+ * Whether a device makes what it is asked to. Safari gives no room at all to a buffer of one that was lost
+ * before it was handed over. Nothing else is made like this, for the page stands still until it is answered.
  */
-export function openBuffer(buffer: GPUBuffer) {
-  const room = buffer.getMappedRange();
-  if (room.byteLength < buffer.size) {
-    const what = buffer.label || 'a buffer';
-    throw new DeviceError(`The graphics device has no room for ${what}. Reload to try again.`);
-  }
-  return room;
-}
-
-/** Whether a device makes what it is asked to. One that was lost before it was handed over does not. */
 function isAlive(device: GPUDevice) {
   const probe = device.createBuffer({
     size: 4,
@@ -63,6 +52,8 @@ export async function createGpu(canvas: HTMLCanvasElement): Promise<Gpu> {
   if (!isAlive(device)) throw new DeviceError(LOST);
   device.addEventListener('uncapturederror', (event) => {
     console.error('WebGPU:', event.error.message);
+    // With something missing no frame can be drawn. Losing the device has it all begin again.
+    if (event.error instanceof GPUOutOfMemoryError) device.destroy();
   });
   // Safari holds on to all that a page had on the GPU until well after the next one has begun. On a
   // reload that is this same page, and a phone may have no room for it twice.

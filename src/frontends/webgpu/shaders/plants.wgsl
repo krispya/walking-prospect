@@ -68,24 +68,6 @@ fn strokeOf() -> vec2f {
   return select(vec2f(1.0, 0.9), vec2f(1.15, 0.56), DAB && VIEW == 0u);
 }
 
-/** Nothing grows between the eye and the child, or right in front of the eye. */
-fn clearOfView(p: vec3f) -> f32 {
-  if (VIEW > 0u) { return 1.0; }
-  let head = frame.child.xyz + vec3f(0.0, 0.8, 0.0);
-  let run = head - frame.camera.xyz;
-  let t = saturate(dot(p - frame.camera.xyz, run) / dot(run, run));
-  return smoothstep(0.55, 1.25, distance(p, frame.camera.xyz + run * t)) * smoothstep(1.2, 2.8, distance(p, frame.camera.xyz));
-}
-
-/** The same for something round, all of which has to be out of the way. */
-fn clearOfMass(p: vec3f, radius: f32) -> f32 {
-  if (VIEW > 0u) { return 1.0; }
-  let eye = frame.camera.xyz;
-  let run = frame.child.xyz + vec3f(0.0, 0.8, 0.0) - eye;
-  let t = saturate(dot(p - eye, run) / dot(run, run));
-  return smoothstep(0.5, 1.4, distance(p, eye + run * t) - radius) * smoothstep(2.4, 5.0, distance(p, eye) - radius);
-}
-
 /** Leaves have numbers under nothing, for them to be told from what has a flat side. See nooks.wgsl. */
 fn leafyId(kind: u32, own: f32) -> f32 {
   return -0.6 - f32(kind) * 0.65 - own * 3.0;
@@ -95,14 +77,6 @@ fn hidden() -> PlantOut {
   var out: PlantOut;
   out.clip = vec4f(2.0, 2.0, 2.0, 1.0);
   return out;
-}
-
-/** The same for a limb, by the part of it that comes nearest to the eye or to the line to the child. */
-fn clearOfLimb(a: vec3f, b: vec3f) -> f32 {
-  if (VIEW > 0u) { return 1.0; }
-  var least = 1.0;
-  for (var i = 0; i <= 4; i++) { least = min(least, clearOfView(mix(a, b, f32(i) / 4.0))); }
-  return least;
 }
 
 // How much of each thing is drawn at a distance, in step with detail.ts.
@@ -188,15 +162,6 @@ fn shootOf(middle: vec3f, size: f32, around: vec3f, twig: vec2u, instance: u32, 
   let out_ = (side * cos(turn) + cross(ahead, side) * sin(turn)) * level;
   let foot = alongTwig(middle, twig, 1.0 - min(0.8, size * 0.62 * (f32(shoot) - 0.6 * r.y) / f32(SHOOTS) / gap));
   return Shoot(foot, foot + (normalize(out_ + (ahead * mix(0.2, 0.9, r.y) + around * 0.45) * level)) * size * mix(0.5, 0.82, r.z));
-}
-
-/**
- * The same for a clump, which goes as one with its twig, or the last of its leaves would hang in the air.
- * It is soon done, too: there is nothing small about a leaf this close that has shrunk to a speck.
- */
-fn clearOfClump(middle: vec3f, twig: u32) -> f32 {
-  if (VIEW > 0u || distance(middle, frame.camera.xyz) > distance(frame.child.xyz, frame.camera.xyz) + 5.0) { return 1.0; }
-  return smoothstep(0.4, 0.7, clearOfLimb(middle, middle + twigBack(twig)));
 }
 
 @vertex
@@ -302,8 +267,8 @@ fn leafVertex(
     let hand = select(-1.0, 1.0, (rank & 1u) == 0u);
     way = 1.5 * run + (hand * normalize(cross(run, normal)) * select(1.2, 0.0, rank == 0u) + s * 0.8);
   }
-  let long = looks.long * grownOf(kind) * select(1.0, looks.span, isBloom) * size * larger * filled * 1.75 * clearOfClump(middle, twig.x) * smoothstep(0.4, 0.7, clearOfView(foot));
-  if (long <= 0.0) { return hidden(); }
+  let long = looks.long * grownOf(kind) * select(1.0, looks.span, isBloom) * size * larger * filled * 1.75;
+  if (long <= 0.0 || isAtEye(foot)) { return hidden(); }
 
   // A bunch of flowers is round, and there is as much of it from the side
   if (isBloom) { normal = normalize(normal + 1.3 * normalize(whoLooks() - foot)); }
@@ -374,7 +339,7 @@ fn massVertex(
   let sky = saturate(looks.bare * 1.3 + select(0.0, 0.22, kind < 22u));
   if (stays <= 0.0 || hash1(instance * 53u + 5u) < sky) { return hidden(); }
   let whole = f32(packed.w >> 8u) * 0.02 * inverseSqrt(min(1.0, 1.1 * share));
-  let radius = whole * stays * clearOfMass(middle, whole);
+  let radius = whole * stays;
   let dab = index >> 2u;
   let count = select(max(f32(LEAST_MASS_DABS), f32(MASS_DABS) * pow(15.0 / max(away, 15.0), 0.92)), f32(LEAST_MASS_DABS), VIEW > 0u);
   // The back of it is never seen, so each goes to whichever end of its line is in front. It is too
@@ -395,6 +360,7 @@ fn massVertex(
   let fine = mix(min(1.0, looks.long * 1.4 / whole), 1.0, smoothstep(34.0, 90.0, away));
   let long = radius * 1.5 * fine * sqrt(f32(MASS_DABS) / count) * kept * mix(0.8, 1.2, s.x + 0.5);
   let heart = middle - around * 0.15 + toward * vec3f(1.0, mix(1.0, 0.6, looks.level), 1.0) * radius * mix(0.7, 1.0, s.y + 0.5);
+  if (isAtEye(heart)) { return hidden(); }
   let stroke = strokeOf();
   let p = heart + (axis * (corner.x - 0.5) * stroke.x + side * corner.y * stroke.y) * long + windAt(middle) * 0.15;
 
@@ -512,6 +478,19 @@ fn barkAt(p: vec3f, normal: vec3f, kind: u32, girth: f32) -> Bark {
 
 @fragment
 fn plantFragment(in: PlantOut) -> SceneOut {
+  return paintPlant(in);
+}
+
+/** The same for what may be in the way. What is all there hides the rest of the world before it is painted, and this does not. */
+@fragment
+fn nearPlantFragment(in: PlantOut) -> LeafOut {
+  let solid = solidAt(in.world, LEAFY);
+  let left = leftOf(in.clip.xy, solid);
+  if (left == 0u) { discard; }
+  return keepOnly(paintPlant(in), left, solid);
+}
+
+fn paintPlant(in: PlantOut) -> SceneOut {
   var it: Lit;
   it.color = in.color.rgb;
   it.n = normalize(in.normal.xyz);
@@ -542,6 +521,15 @@ struct LeafOut {
   @builtin(sample_mask) mask: u32,
 };
 
+/** The same as it is, on what is left of the samples of the pixel. */
+fn keepOnly(what: SceneOut, left: u32, solid: f32) -> LeafOut {
+  return LeafOut(what.color, vec4f(what.surface.xy, idOf(what.surface.z, solid), what.surface.w), what.velocity, what.gloss, left);
+}
+
+fn idOf(own: f32, solid: f32) -> f32 {
+  return select(FADED_ID, own, solid >= 1.0);
+}
+
 /** What the sun sees of a sprig near the child: a rough cut of the same leaves, slanting off a stem. */
 @fragment
 fn leafShadeFragment(in: PlantOut) {
@@ -568,7 +556,8 @@ fn coverMask(cover: f32) -> u32 {
 fn leafFragment(in: PlantOut) -> LeafOut {
   let sprig = textureSample(sprigs, smoothly, vec2f(in.sprig.x, in.sprig.y * sign(in.leaf.x) / 0.9 + 0.5), u32(abs(in.leaf.x) - 0.5));
   var out: LeafOut;
-  out.mask = coverMask(sprig.r);
+  let solid = solidAt(in.world, LEAFY);
+  out.mask = coverMask(sprig.r) & leftOf(in.clip.xy, solid);
   if (out.mask == 0u) { discard; }
   var it: Lit;
   it.color = colorOf(in.color.rgb, in.other, sprig.a) * mix(0.76, 1.24, sprig.g) * (1.0 + 0.24 * sprig.b);
@@ -578,7 +567,7 @@ fn leafFragment(in: PlantOut) -> LeafOut {
   it.wander = sprig.g;
   it.sun = sunOnLeaf(in.world);
   out.color = vec4f(haze(lightUp(in.world, it), in.world), 0.0);
-  out.surface = vec4f(it.n.xz, in.id, 1.0 / in.clip.w);
+  out.surface = vec4f(it.n.xz, idOf(in.id, solid), 1.0 / in.clip.w);
   out.velocity = motionVector(in.clip.xy, in.previous);
   out.gloss = vec2f(0.0);
   return out;
@@ -695,7 +684,7 @@ fn twigVertex(
   let side = normalize(cross(run + vec3f(0.0, 1e-4, 0.0), toEye) + vec3f(1e-5));
   // Never so much thinner than a pixel that it is drawn in pieces, for its leaves would seem to hang in the air
   let finest = min(pixelAt(at) * select(0.42, 0.25, isShoot), 0.012);
-  radius = max(radius, finest) * stays * clearOfClump(middle, twig.x);
+  radius = max(radius, finest) * stays;
   // It moves as the leaves on it do
   let p = at + side * hand * radius + windAt(at) * (0.12 + 0.25 * unpack4x8unorm(more).y) * 0.5 * min(1.0, size);
   var out: PlantOut;
@@ -743,13 +732,10 @@ fn limbVertex(
   // The wood of a sapling counts as thicker than it is, for all of it not to go at once. See countedAs in detail.ts.
   let counts = girth * select(1.0, exp2(0.5 * f32(foot.w >> GIRTH_BITS)), VIEW == 0u);
   let stays = select(1.0, smoothstep(finest * 0.8, finest * 1.3, counts), finest > 0.0);
-  // One that would be in the way tapers off to where it is, for the next to it not to end as if sawn
-  let ends = vec2f(clearOfView(a), clearOfView(b));
-  let clear = mix(ends.x, ends.y, end) * mix(1.0, clearOfLimb(a, b), min(ends.x, ends.y));
   // What is left is a pixel wide at the least, or it would be drawn in pieces
   let thinnest = select(0.0, 0.55 * pixelAt(at), VIEW == 0u && frame.detail.y < 1e6);
   let taper = select(end, 1.0 - rest * rest * rest, swells);
-  let radius = max(mix(girth, f32(tip.w) / 8192.0, taper), thinnest) * stays * clear;
+  let radius = max(mix(girth, f32(tip.w) / 8192.0, taper), thinnest) * stays;
   let knot = 1.0 + 0.16 * (noise(at.xz * 1.9 + at.y * 1.3 + out_.xz * 0.7) - 0.5);
   let p = at + out_ * radius * knot + windAt(at) * 0.02;
   var out: PlantOut;

@@ -3,20 +3,24 @@
 // from where it was.
 const STORE = 'restart';
 
-/** How many times in a row, each within so many milliseconds of the one before, until it says so instead. */
+/**
+ * How many times in a row until it says so instead. They are in a row until the page has been whole for so many
+ * milliseconds. One that never gets that far on a slow phone can take minutes to fail, and is soon left alone.
+ */
 const MOST = 3;
-const IN_A_ROW = 60_000;
+const WELL = 60_000;
+const LEFT = 600_000;
 /** Milliseconds to leave the phone in peace before the first of them. It doubles each time. */
 const PAUSE = 400;
 
 /** Which way the child was on and how many metres along it, and how many the picture had been painted for. */
 export type Whereabouts = { way: number; along: number; walked: number };
-type Restart = { count: number; time: number; from?: Whereabouts };
+type Restart = { count: number; until: number; from?: Whereabouts };
 
 function read(): Restart | undefined {
   try {
     const restart = JSON.parse(sessionStorage.getItem(STORE) ?? 'null') as Restart | null;
-    if (restart && Date.now() - restart.time < IN_A_ROW) return restart;
+    if (restart && Date.now() < restart.until) return restart;
   } catch {
     // No store in this browser, and so no restart either
   }
@@ -33,6 +37,13 @@ export function takeUpWalk() {
   const { from, ...rest } = restart;
   sessionStorage.setItem(STORE, JSON.stringify(rest));
   return from;
+}
+
+/** Notes that all of the page is there. If it stays so for a while, it has not just loaded itself again. */
+export function settle() {
+  const restart = read();
+  if (restart)
+    sessionStorage.setItem(STORE, JSON.stringify({ ...restart, until: Date.now() + WELL }));
 }
 
 /** Waits a moment, and for as long after it as the page is out of sight. A page that was left waits for good. */
@@ -58,7 +69,7 @@ export async function restart(from?: Whereabouts) {
       return false;
     }
     await pause(PAUSE * 2 ** (count - 1));
-    sessionStorage.setItem(STORE, JSON.stringify({ count, time: Date.now(), from }));
+    sessionStorage.setItem(STORE, JSON.stringify({ count, until: Date.now() + LEFT, from }));
   } catch {
     return false;
   }

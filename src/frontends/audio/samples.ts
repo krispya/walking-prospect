@@ -1,3 +1,5 @@
+import { assetUrl } from '../../stream/assets.ts';
+
 // In step with scripts/sound.py, which cuts these out of field recordings.
 
 /** Extra sound at either end of a loop, in seconds. */
@@ -20,7 +22,7 @@ async function loadSample(context: BaseAudioContext, name: SampleName) {
   let failure: unknown;
   for (const kind of KINDS) {
     try {
-      const response = await fetch(`assets/sound/${name}.${kind}`, { priority: 'low' });
+      const response = await fetch(assetUrl(`sound/${name}.${kind}`), { priority: 'low' });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       return await context.decodeAudioData(await response.arrayBuffer());
     } catch (error) {

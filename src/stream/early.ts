@@ -12,6 +12,14 @@ declare global {
   var early: Map<string, Promise<{ kept?: Response; sent?: Early }>> | undefined;
 }
 
+/**
+ * The path of a published file, which has a mark in its name that changes when the file does, as in
+ * land/ground-1a2b3c4d.bin. It is not in a question after the name: the servers of GitHub Pages take no
+ * notice of that, and for minutes after a change hand out the old file under the new address.
+ */
+export const markPath = (path: string, mark?: string) =>
+  mark ? path.replace(/(?=\.\w+$)/, `-${mark}`) : path;
+
 export type EarlyFile = {
   url: string;
   /** Only for a device that this holds for. */
@@ -27,8 +35,7 @@ export function fetchEarly(name: string, files: EarlyFile[]) {
   const store =
     'caches' in globalThis ? caches.open(name).catch(() => undefined) : Promise.resolve(undefined);
   const ask = async ({ url, priority }: EarlyFile) => {
-    const kept =
-      url.includes('?v=') || url.endsWith('.wasm') ? await (await store)?.match(url) : undefined;
+    const kept = await (await store)?.match(url);
     if (kept) return { kept };
     const stop = new AbortController();
     const answer = fetch(url, { priority, signal: stop.signal });

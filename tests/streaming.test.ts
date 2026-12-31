@@ -39,22 +39,44 @@ await test('the ground at the start of the walk is the same before the rest of i
   assert.ok(furthest < 8, `${furthest} m out elsewhere`);
 });
 
+function keepBusy(ms: number) {
+  const until = performance.now() + ms;
+  while (performance.now() < until);
+}
+
+/** Takes a millisecond to a step. */
+function* work(steps: number) {
+  for (let i = 0; i < steps; i++) {
+    keepBusy(1);
+    yield;
+  }
+  return steps;
+}
+
 await test('several pieces of work can share a breather, and each is done in the end', async (t) => {
   const breathe = createBreather();
-  function* work(steps: number) {
-    for (let i = 0; i < steps; i++) {
-      const until = performance.now() + 1;
-      while (performance.now() < until);
-      yield;
-    }
-    return steps;
-  }
   const late = new Promise<never>((_, reject) => {
     const timer = setTimeout(() => reject(new Error('one of them never went on')), 5000);
     t.after(() => clearTimeout(timer));
   });
   const all = Promise.all([20, 33, 50].map((steps) => workInSpells(work(steps), breathe)));
   assert.deepEqual(await Promise.race([all, late]), [20, 33, 50]);
+});
+
+await test('work that shares its time with slow frames still gets done', async () => {
+  let frames = 0;
+  let isDone = false;
+  const draw = () => {
+    if (isDone) return;
+    frames++;
+    keepBusy(50);
+    setImmediate(draw);
+  };
+  setImmediate(draw);
+  await workInSpells(work(200), createBreather());
+  isDone = true;
+  // At four milliseconds a frame it would be fifty
+  assert.ok(frames < 20, `${frames} frames went by`);
 });
 
 await test('the child walks on from the first of the ground to the rest, whenever that comes', async (t) => {

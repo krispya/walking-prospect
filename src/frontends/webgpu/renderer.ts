@@ -10,6 +10,7 @@ import { COLOR, walkedAt } from '../../painting/config.ts';
 import { Painting } from '../../painting/traits.ts';
 import { workInSpells, type Breathe } from '../../stream/breather.ts';
 import { Time } from '../../time/traits.ts';
+import type { Track } from '../loading.ts';
 import { createBounce, type Bounce } from './bounce.ts';
 import { CHILD, FRAME_FLOATS, SUN_VIEWS, writeFrame } from './frame.ts';
 import { createGpu, drawFullscreen, type Gpu } from './gpu.ts';
@@ -23,7 +24,6 @@ import {
   DEPTH_FORMAT,
   PRINT_FLOATS,
   type Layouts,
-  type OpeningPipelines,
   type Pipelines,
 } from './pipelines.ts';
 import { createPool, type Pool } from './pool.ts';
@@ -79,7 +79,6 @@ export type Sources = {
 
 /** All that does not show on white paper. */
 type Picture = {
-  pipelines: Pipelines;
   scenery: Scenery;
   stream: Stream;
   strokes: MeshBuffers;
@@ -97,7 +96,7 @@ export type RendererContext = {
   /** Index into the tier's steps. Written by the resolution governor. */
   step: number;
   layouts: Layouts;
-  pipelines: OpeningPipelines;
+  pipelines: Pipelines;
   frameGroup: GPUBindGroup;
   /** The sun's shadow maps, one after another, and the group that reads them. */
   shadeViews: GPUTextureView[];
@@ -130,8 +129,8 @@ export type RendererContext = {
 };
 
 /**
- * Only a tier that draws below display size downloads the upscaler. It compiles its passes in the
- * background. Until it is ready, the smaller frame is stretched.
+ * Only a tier that draws below display size downloads the upscaler. It compiles its passes once it is told
+ * the size of the view, with the first frame. Until it is ready, the smaller frame is stretched.
  */
 async function loadUpscaler({ device }: Gpu, quality: Quality, memory: Pool) {
   if (!quality.steps.length) return undefined;
@@ -152,17 +151,19 @@ async function loadUpscaler({ device }: Gpu, quality: Quality, memory: Pool) {
 }
 
 /**
- * Loads and compiles what it takes to draw the child on white paper, all of it at once: the shaders
- * only have to know what the survey says. The rest comes after, while somebody is walking already.
+ * Loads what it takes to draw the child on white paper, and compiles everything, all of it at once: the
+ * shaders only have to know what the survey says. The rest of the land comes when it comes, and the trees
+ * are planted meanwhile, or while somebody is walking already.
  */
 export async function createRenderer(
   canvas: HTMLCanvasElement,
   sources: Sources,
   quality = pickQuality(),
-  existing?: Gpu
+  existing?: Gpu,
+  track?: Track
 ): Promise<RendererContext> {
   const opening = existing ?? createGpu(canvas);
-  const [gpu, child, laid, { layouts, pool, compiled, pipelines, upscaler }] = await Promise.all([
+  const [gpu, child, laid, { layouts, pool, compiled, upscaler }] = await Promise.all([
     opening,
     sources.child.then(readChild),
     Promise.all([opening, sources.land]).then(([{ device }, land]) => {
@@ -178,12 +179,8 @@ export async function createRenderer(
       const layouts = createLayouts(gpu.device);
       const pool = createPool(gpu.device);
       const shaders = writeShaders(survey, quality, measureTwigs(quality));
-      const compiled = createPipelines(gpu, layouts, quality, shaders);
-      const [pipelines, upscaler] = await Promise.all([
-        compiled.opening,
-        loadUpscaler(gpu, quality, pool),
-      ]);
-      return { layouts, pool, compiled, pipelines, upscaler };
+      const compiled = createPipelines(gpu, layouts, quality, shaders, track);
+      return { layouts, pool, compiled, upscaler: await loadUpscaler(gpu, quality, pool) };
     }),
   ]);
   const { device } = gpu;
@@ -239,7 +236,7 @@ export async function createRenderer(
     return { frameGroup: frameGroup!, sideGroups };
   };
 
-  const renderer: RendererContext = {
+  const renderer: Omit<RendererContext, 'pipelines'> = {
     gpu,
     quality,
     samples: quality.samples,
@@ -247,7 +244,6 @@ export async function createRenderer(
     pool,
     step: quality.step,
     layouts,
-    pipelines,
     ...groupFrames(),
     bounce,
     shadeViews: [...SHADES.keys(), CLOSE_VIEW].map((baseArrayLayer) =>
@@ -302,10 +298,6 @@ export async function createRenderer(
     const near = await growing.near;
     maps.layDamp(land, near.damp);
     await scenery.plant([near.trees], breathe);
-    const pipelines = await compiled.all;
-    pressSprigs(device, pipelines.press, sprigs);
-    const stream = createStream(device, pipelines, maps.stream, land, bed, quality);
-    renderer.picture = { pipelines, scenery, stream, strokes };
 
     // The lines may go as far as there are trees, and then the color has to wait for the rest
     const { leaves, limbs } = findNearby(land);
@@ -313,16 +305,31 @@ export async function createRenderer(
       ...flora.leaves.filter((block) => !leaves(block)),
       ...flora.limbs.filter((block) => !limbs(block)),
     ];
-    renderer.paintable = (x, z) => Math.min(COLOR[0], walkedAt(clearance(land, missing, x, z)));
-    const far = await growing.far;
-    await scenery.plant([near.trees, far.trees], breathe);
-    renderer.paintable = () => COLOR[0];
+    let isWhole = false;
+    const draw = async () => {
+      const pipelines = await compiled;
+      pressSprigs(device, pipelines.press, sprigs);
+      const stream = createStream(device, pipelines, maps.stream, land, bed, quality);
+      renderer.picture = { scenery, stream, strokes };
+      renderer.paintable = (x, z) =>
+        isWhole ? COLOR[0] : Math.min(COLOR[0], walkedAt(clearance(land, missing, x, z)));
+      return pipelines;
+    };
+    const plant = async () => {
+      const far = await growing.far;
+      await scenery.plant([near.trees, far.trees], breathe);
+      isWhole = true;
+    };
+    const [pipelines] = await Promise.all([draw(), plant()]);
     maps.layTone(await toning);
     await soil.lay(layouts, pipelines, scenery, quality, groupFrame);
     renderer.paintable = () => Infinity;
   };
+  // On a first visit the shaders take a phone some seconds, and there is time for the trees meanwhile
   renderer.grown = grow();
-  return renderer;
+  // If they fail so does this, and whoever waits for them hears of it first
+  renderer.grown.catch(() => {});
+  return Object.assign(renderer, { pipelines: await compiled });
 }
 
 export function destroyRenderer(renderer: RendererContext) {
@@ -427,7 +434,7 @@ export function drawFrame(renderer: RendererContext, world: World) {
     return shade;
   };
   for (const i of picture ? dueShades : []) {
-    const { pipelines, scenery } = picture!;
+    const { scenery } = picture!;
     const shade = beginShade(i);
     const at = SUN_VIEWS + i * 16;
     const sight = createSight(frameData.subarray(at, at + 16));
@@ -442,14 +449,14 @@ export function drawFrame(renderer: RendererContext, world: World) {
   // They are never still, and there is little of them to draw
   if (picture && isLit) {
     const shade = beginShade(CLOSE_VIEW);
-    drawChild(shade, picture.pipelines.childShade);
+    drawChild(shade, pipelines.childShade);
     shade.end();
   }
 
   if (picture && isLit && (isCut || tick % quality.sidePace === 1 % quality.sidePace)) {
     renderer.bounce.gather(
       encoder,
-      picture.pipelines,
+      pipelines,
       renderer.sideGroups,
       renderer.shadeGroup,
       picture.scenery,
@@ -475,7 +482,7 @@ export function drawFrame(renderer: RendererContext, world: World) {
   scene.setBindGroup(1, renderer.shadeGroup);
   drawChild(scene, pipelines.child);
   if (picture) {
-    const { pipelines, scenery } = picture;
+    const { scenery } = picture;
     drawScenery(scene, pipelines, scenery, sight, view.position, quality);
     drawGrass(scene, pipelines, scenery, layGrass(device.queue, scenery, sight, view.position));
   } else {
@@ -507,9 +514,9 @@ export function drawFrame(renderer: RendererContext, world: World) {
     wet.setBindGroup(0, frameGroup);
     wet.setBindGroup(1, renderer.shadeGroup);
     wet.setBindGroup(2, targets.waterGroup);
-    drawWater(wet, picture.pipelines, picture.scenery, picture.stream, sight, view.position);
+    drawWater(wet, pipelines, picture.scenery, picture.stream, sight, view.position);
     // The mesh of a fence is seen through, so it goes over the water
-    drawWire(wet, picture.pipelines, picture.scenery, sight, view.position);
+    drawWire(wet, pipelines, picture.scenery, sight, view.position);
     wet.end();
   }
 
@@ -534,11 +541,11 @@ export function drawFrame(renderer: RendererContext, world: World) {
   const { glowViews, glowGroups } = targets;
   // There is no shade on white paper
   if (picture && color > NOTHING) {
-    drawScreen('Nooks', targets.nooks, picture.pipelines.nooks, [frameGroup, targets.nooksGroup]);
+    drawScreen('Nooks', targets.nooks, pipelines.nooks, [frameGroup, targets.nooksGroup]);
   }
   drawScreen('Mirror', targets.lit, pipelines.mirror, [frameGroup, targets.mirrorGroup]);
   if (picture && color > SETTLING) {
-    const { brighten, shrink, grow, beams } = picture.pipelines;
+    const { brighten, shrink, grow, beams } = pipelines;
     for (const [i, target] of glowViews.entries()) {
       drawScreen('Shrink', target, i ? shrink : brighten, [glowGroups[i]!]);
     }
@@ -560,7 +567,7 @@ export function drawFrame(renderer: RendererContext, world: World) {
       label: 'Strokes',
       colorAttachments: [{ view: targets.strokes, loadOp: 'clear', storeOp: 'store' }],
     });
-    pass.setPipeline(picture.pipelines.strokes);
+    pass.setPipeline(pipelines.strokes);
     pass.setBindGroup(0, frameGroup);
     pass.setBindGroup(1, targets.strokesGroup);
     pass.setVertexBuffer(0, vertices);
@@ -601,7 +608,7 @@ export function drawFrame(renderer: RendererContext, world: World) {
   present.setBindGroup(0, frameGroup);
   present.setBindGroup(1, targets.rainGroup);
   if (picture && color > SETTLING) {
-    drawRings(present, picture.pipelines, picture.scenery, sight, view.position);
+    drawRings(present, pipelines, picture.scenery, sight, view.position);
   }
   present.setPipeline(pipelines.burst);
   present.draw(4, BURST_SIDE * BURST_SIDE);

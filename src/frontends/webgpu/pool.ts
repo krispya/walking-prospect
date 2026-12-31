@@ -1,5 +1,3 @@
-import { openBuffer } from './gpu.ts';
-
 type Kept = GPUTexture | GPUBuffer;
 
 export type Pool = ReturnType<typeof createPool>;
@@ -20,28 +18,25 @@ export function createPool(device: GPUDevice) {
     if (at >= 0) {
       const [kept] = idle.splice(at, 1) as [T];
       fresh.delete(kept);
-      return { kept, isUsed: true };
+      return kept;
     }
     const kept = create();
     keys.set(kept, key);
-    return { kept, isUsed: false };
+    return kept;
   }
 
   return {
     /** Something with the wrong picture still in it, or a new one. */
     texture(descriptor: GPUTextureDescriptor) {
-      return take(JSON.stringify(descriptor), () => device.createTexture(descriptor)).kept;
+      return take(JSON.stringify(descriptor), () => device.createTexture(descriptor));
     },
     /** A buffer with the same number all through it. */
     buffer(descriptor: { label: string; size: number; usage: number }, fill: number) {
       const usage = descriptor.usage | GPUBufferUsage.COPY_DST;
-      const { kept, isUsed } = take(JSON.stringify(descriptor), () => {
-        const buffer = device.createBuffer({ ...descriptor, usage, mappedAtCreation: true });
-        new Uint32Array(openBuffer(buffer)).fill(fill);
-        buffer.unmap();
-        return buffer;
-      });
-      if (isUsed) device.queue.writeBuffer(kept, 0, new Uint32Array(descriptor.size / 4).fill(fill));
+      const kept = take(JSON.stringify(descriptor), () =>
+        device.createBuffer({ ...descriptor, usage })
+      );
+      device.queue.writeBuffer(kept, 0, new Uint32Array(descriptor.size / 4).fill(fill));
       return kept;
     },
     give(kept: Kept) {

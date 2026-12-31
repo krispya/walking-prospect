@@ -7,11 +7,14 @@ function createSpinner() {
   return element;
 }
 
+/** Counts a piece of work towards the percentage. */
+export type Track = <T>(work: Promise<T>) => Promise<T>;
+
 /**
  * A spinner and a percentage, shown over the canvas until the first frame is ready. The spinner is in
  * the page from the start, and turns by itself until there is something to count.
- * The percentage counts pieces of work out of `expected`, a guess made before the models
- * have named their images. It is only ever allowed to rise.
+ * The percentage counts pieces of work out of `expected`, a guess made before all of them are
+ * known. It is only ever allowed to rise.
  */
 export function showLoading(parent: HTMLElement, expected: number) {
   const element = parent.querySelector('.loading') ?? parent.appendChild(createSpinner());
@@ -28,8 +31,7 @@ export function showLoading(parent: HTMLElement, expected: number) {
   update();
 
   return {
-    /** Counts a piece of work towards the percentage. */
-    track: <T>(work: Promise<T>): Promise<T> => {
+    track: ((work) => {
       total++;
       const count = () => {
         finished++;
@@ -37,7 +39,7 @@ export function showLoading(parent: HTMLElement, expected: number) {
       };
       work.then(count, count);
       return work;
-    },
+    }) as Track,
     remove: () => element.remove(),
   };
 }

@@ -36,6 +36,7 @@ import childParts from './child.wgsl?raw';
 import common from './common.wgsl?raw';
 import creek from './creek.wgsl?raw';
 import drops from './drops.wgsl?raw';
+import fade from './fade.wgsl?raw';
 import flow from './flow.wgsl?raw';
 import froth from './froth.wgsl?raw';
 import glow from './glow.wgsl?raw';
@@ -156,6 +157,7 @@ export function writeShaders(
       kindConstants,
       scene,
       light,
+      fade,
       creek,
       shore,
       land,

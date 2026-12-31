@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, renameSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { koota } from 'koota/vite';
 import { defineConfig, type Plugin } from 'vite';
-import { fetchEarly, STORE, type EarlyFile } from './src/stream/early.ts';
+import { fetchEarly, markPath, STORE, type EarlyFile } from './src/stream/early.ts';
 
 const assets = new URL('public/assets/', import.meta.url);
 
@@ -17,6 +18,22 @@ const markAssets = () =>
         return [file.slice(assets.pathname.length), mark];
       })
   );
+
+/** Gives the files the names that assetUrl asks for them by, once they are copied to where they are published. */
+function nameAssets(marks: Record<string, string>): Plugin {
+  let published = '';
+  return {
+    name: 'name-assets',
+    apply: 'build',
+    configResolved({ root, build }) {
+      published = resolve(root, build.outDir, 'assets');
+    },
+    writeBundle() {
+      for (const [path, mark] of Object.entries(marks))
+        renameSync(`${published}/${path}`, `${published}/${markPath(path, mark)}`);
+    },
+  };
+}
 
 /** In step with pickQuality. */
 const HANDHELD = '(pointer: coarse) and (hover: none)';
@@ -34,7 +51,7 @@ function askEarly(marks: Record<string, string>): Plugin {
     transformIndexHtml(_, { bundle }) {
       const built = Object.keys(bundle ?? {});
       const early = files.map(({ path, ...file }): EarlyFile => ({
-        url: `./assets/${path}${marks[path] ? `?v=${marks[path]}` : ''}`,
+        url: `./assets/${markPath(path, marks[path])}`,
         ...file,
       }));
       for (const file of built)
@@ -73,6 +90,6 @@ export default defineConfig(({ command }) => {
     base: './',
     build: { chunkSizeWarningLimit: 600 },
     define: { __MARKS__: JSON.stringify(marks) },
-    plugins: [koota(), askEarly(marks)],
+    plugins: [koota(), askEarly(marks), nameAssets(marks)],
   };
 });

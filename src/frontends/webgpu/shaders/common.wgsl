@@ -292,6 +292,12 @@ fn childCover(id: f32) -> f32 {
 /** The number of a blade of grass. It is next to that of the ground, so that no line is drawn between them. */
 const GRASS_ID = 0.71;
 
+/**
+ * The number of what is only half there. It is so far under all others that the least trace of it shows among them, and
+ * four of it are still no more than half a float holds.
+ */
+const FADED_ID = -16000.0;
+
 fn isGrass(id: f32) -> bool {
   return abs(id - GRASS_ID) < 0.007;
 }

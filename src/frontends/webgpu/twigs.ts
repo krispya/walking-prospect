@@ -2,6 +2,7 @@ import { SPECIES, type Species } from '../../flora/species.ts';
 import type { Spells } from '../../stream/breather.ts';
 import { dot, followLimb, toward, type Way } from './boughs.ts';
 import { LEAF_WORDS } from './crowns.ts';
+import { createCubes } from './cubes.ts';
 import { FOLIAGE } from './foliage.ts';
 import { LIMB_WORDS } from './meshes/plants.ts';
 
@@ -69,78 +70,85 @@ const gapTo = (v: number, cube: number, away: number) =>
 
 type Place = readonly [number, number, number];
 
-/**
- * Points to be found by where they are and which tree they are of. Those of several places may share a
- * list, so whoever looks makes sure.
- */
+/** What a twig may leave from: no further off than this, so much longer to turn, and so far below for its length. */
+type Bounds = { longest: number; turning: number; rise: number };
+const TWIG: Bounds = { longest: LONGEST, turning: TURNING, rise: -2 };
+/** A stem is not along the level, or it would be a bridge. */
+const STEM: Bounds = { longest: REACH, turning: 0, rise: 0.4 };
+const SHOOT: Bounds = { longest: ROOT, turning: 0, rise: -2 };
+
+/** Places that a twig can leave from, and which way whatever is there goes. */
 function createNet(room: number) {
-  const SLOTS = 1 << 16;
-  const heads = new Int32Array(SLOTS).fill(-1);
-  const next = new Int32Array(room);
+  const cubes = createCubes(room, CUBE);
   const spots = new Float32Array(room * 3);
   const ways = new Float32Array(room * 3);
-  const cells = new Int16Array(room * 3);
-  const owners = new Uint16Array(room);
-  const cell = (v: number) => Math.floor(v / CUBE);
-  const slot = (i: number, j: number, k: number, owner: number) =>
-    (Math.imul(i, 73856093) ^
-      Math.imul(j, 19349663) ^
-      Math.imul(k, 83492791) ^
-      Math.imul(owner, 40503)) &
-    (SLOTS - 1);
-  let count = 0;
+  const costs = new Float32Array(room);
+  const found = { index: -1, far: Infinity };
+  /** Takes in the place that is next in `spots` and `ways`. */
+  const take = (owner: number, cost: number) => {
+    const at = taken * 3;
+    costs[taken++] = cost;
+    // By the place as it is kept, for whoever looks to find it in the same cube
+    return cubes.add(spots[at]!, spots[at + 1]!, spots[at + 2]!, owner);
+  };
+  let taken = 0;
   return {
     spots,
-    /** Which way the wood goes at each place. */
     ways,
-    add([x, y, z]: Place, way: Place, owner: number) {
-      const at = count * 3;
-      ways.set(way, at);
-      spots[at] = x;
-      spots[at + 1] = y;
-      spots[at + 2] = z;
-      // By the place as it is kept, for whoever looks to find it in the same cube
-      for (let axis = 0; axis < 3; axis++) cells[at + axis] = cell(spots[at + axis]!);
-      owners[count] = owner;
-      const list = slot(cells[at]!, cells[at + 1]!, cells[at + 2]!, owner);
-      next[count] = heads[list]!;
-      heads[list] = count;
-      return count++;
+    has: cubes.has,
+    take,
+    /** A twig from it counts as so much longer as it costs. */
+    add(spot: Place, way: Place, owner: number, cost = 0) {
+      spots.set(spot, taken * 3);
+      ways.set(way, taken * 3);
+      return take(owner, cost);
     },
     /**
-     * Visits what is of a tree in the cubes up to so many away, with how far off it is. Each visit
-     * tells how near anything else has to be to matter, which leaves most of the cubes out.
+     * Finds where on a tree the twig to a place counts as shortest, among the cubes up to so many away, if
+     * any does as less than `far`. Whatever it finds rules out most of the cubes that are left.
      */
-    near(
-      [x, y, z]: Place,
+    nearest(
+      x: number,
+      y: number,
+      z: number,
       owner: number,
-      cubes: number,
-      reach: number,
-      visit: (index: number, gap: number) => number
+      away: number,
+      far: number,
+      { longest, turning, rise }: Bounds
     ) {
-      const [west, foot, north] = [cell(x), cell(y), cell(z)];
-      const turns = NEAREST_FIRST[cubes]!;
+      found.index = -1;
+      const [west, foot, north] = [cubes.cell(x), cubes.cell(y), cubes.cell(z)];
+      const turns = NEAREST_FIRST[away]!;
+      let reach = Math.min(longest, far) ** 2;
       for (const di of turns) {
-        const i = west + di;
-        const across = gapTo(x, i, di) ** 2;
-        if (across > reach * reach) continue;
+        const across = gapTo(x, west + di, di) ** 2;
+        if (across > reach) continue;
         for (const dj of turns) {
-          const j = foot + dj;
-          const up = across + gapTo(y, j, dj) ** 2;
-          if (up > reach * reach) continue;
+          const up = across + gapTo(y, foot + dj, dj) ** 2;
+          if (up > reach) continue;
           for (const dk of turns) {
-            const k = north + dk;
-            if (up + gapTo(z, k, dk) ** 2 > reach * reach) continue;
-            for (let index = heads[slot(i, j, k, owner)]!; index >= 0; index = next[index]!) {
+            if (up + gapTo(z, north + dk, dk) ** 2 > reach) continue;
+            let index = cubes.first(west + di, foot + dj, north + dk, owner);
+            for (; index >= 0; index = cubes.after(index)) {
               const at = index * 3;
-              if (owners[index] !== owner) continue;
-              if (cells[at] !== i || cells[at + 1] !== j || cells[at + 2] !== k) continue;
-              const [a, b, c] = [spots[at]! - x, spots[at + 1]! - y, spots[at + 2]! - z];
-              reach = visit(index, Math.sqrt(a * a + b * b + c * c));
+              const [a, b, c] = [x - spots[at]!, y - spots[at + 1]!, z - spots[at + 2]!];
+              const square = a * a + b * b + c * c;
+              if (square > reach) continue;
+              const gap = Math.sqrt(square);
+              if (b < rise * gap) continue;
+              // The cosine of how far the twig turns from the way of the wood
+              const along = a * ways[at]! + b * ways[at + 1]! + c * ways[at + 2]!;
+              const turn = along / Math.max(gap, 1e-6);
+              const length = gap * (1 + turning * (1 - turn)) + costs[index]!;
+              if (length >= far) continue;
+              [found.index, far] = [index, length];
+              reach = Math.min(longest, far) ** 2;
             }
           }
         }
       }
+      found.far = far;
+      return found;
     },
   };
 }
@@ -162,18 +170,18 @@ export function* gatherWood(words: Uint16Array, owners: ArrayLike<number>): Spel
     room += steps[i] = 1 + Math.ceil(limb.long / 0.25);
   }
   const net = createNet(room);
+  let to = 0;
   for (const [i, limb] of limbs.entries()) {
     if (i % LIMBS_AT_ONCE === 0) yield;
-    for (let k = 0; k < steps[i]!; k++) {
+    for (let k = 0; k < steps[i]!; k++, to += 3) {
       const t = (k + 0.5) / steps[i]!;
-      net.add(limb.at(t), limb.way(t), owners[i]!);
+      limb.at(t, net.spots, to);
+      limb.way(t, net.ways, to);
+      net.take(owners[i]!, 0);
     }
   }
   return net;
 }
-
-/** How long a twig counts as, for its length and how far it turns from the way of the wood that it leaves. */
-const lengthOf = (gap: number, turn: number) => gap * (1 + TURNING * (1 - turn));
 
 /** Which way a twig comes to its leaves, that goes so far and set out so. */
 const arrive = (way: Place, out: Place) => {
@@ -214,14 +222,11 @@ export function* growTwigs(
   for (const [turn, i] of near.entries()) {
     if (turn % AT_ONCE === 0) yield;
     const owner = ownerAt(i);
-    const spot = place(i);
-    for (let cubes = 1; cubes <= 2 && from[i]! < 0; cubes++) {
-      wood.near(spot, owner, cubes, LONGEST, (index, gap) => {
-        if (gap > LONGEST) return Math.min(LONGEST, gaps[i]!);
-        const far = lengthOf(gap, turnAt(wood, index, spot, gap));
-        if (far < gaps[i]!) [gaps[i], from[i]] = [far, index];
-        return Math.min(LONGEST, gaps[i]!);
-      });
+    if (!wood.has(owner)) continue;
+    const [x, y, z] = place(i);
+    for (let away = 1; away <= 2 && from[i]! < 0; away++) {
+      const { index, far } = wood.nearest(x, y, z, owner, away, Infinity, TWIG);
+      [from[i], gaps[i]] = [index, far];
     }
   }
   near.sort((a, b) => gaps[a]! - gaps[b]!);
@@ -236,19 +241,15 @@ export function* growTwigs(
     if (turn % AT_ONCE === 0) yield;
     const owner = ownerAt(i);
     const spot = place(i);
-    let best = from[i]! < 0 ? Infinity : gaps[i]!;
-    joined.near(spot, owner, 1, Math.min(LONGEST, best), (index, gap) => {
-      const far = lengthOf(gap, turnAt(joined, index, spot, gap)) + DETOUR * paths[others[index]!]!;
-      if (gap <= LONGEST && far < best) [best, parents[i]] = [far, others[index]!];
-      return Math.min(LONGEST, best);
-    });
-    if (best === Infinity) continue;
+    const { index, far } = joined.nearest(...spot, owner, 1, gaps[i]!, TWIG);
+    if (far === Infinity) continue;
+    if (index >= 0) parents[i] = others[index]!;
     const start =
       parents[i]! < 0 ? wood.spots.subarray(from[i]! * 3, from[i]! * 3 + 3) : place(parents[i]!);
     const way = [spot[0] - start[0]!, spot[1] - start[1]!, spot[2] - start[2]!] as const;
     const gap = Math.hypot(...way);
     paths[i] = gap + (parents[i]! < 0 ? 0 : paths[parents[i]!]!);
-    others[joined.add(spot, toward(...way), owner)] = i;
+    others[joined.add(spot, toward(...way), owner, DETOUR * paths[i]!)] = i;
     order.push(i);
     runs.set(i, way);
   }
@@ -294,27 +295,16 @@ export function* growTwigs(
     let below: Place | undefined;
     let before: Place = [0, 1, 0];
     if (y - foot > LOW) {
-      let best = REACH;
-      stood.near([x, y, z], owner, 1, REACH, (index, gap) => {
-        const [a, b, c] = stood.spots.subarray(index * 3, index * 3 + 3);
-        // Not along the level, or it would be a bridge
-        if (gap >= best || y - b! < 0.4 * gap) return best;
-        below = [a!, b!, c!];
-        before = [...stood.ways.subarray(index * 3, index * 3 + 3)] as Way;
-        return (best = gap);
-      });
+      const { index } = stood.nearest(x, y, z, owner, 1, REACH, STEM);
+      if (index >= 0) [below, before] = [kept(stood.spots, index), kept(stood.ways, index)];
     }
     if (!below) {
       // No bush is as high as that, so these are of a tree with its wood further off
       if (y - foot > HIGHEST) continue;
       // Those near one another come up from one place, and lean apart from there
-      let best = ROOT;
-      roots.near([x, foot, z], owner, 1, ROOT, (index, gap) => {
-        if (gap >= best) return best;
-        below = [...roots.spots.subarray(index * 3, index * 3 + 3)] as Way;
-        return (best = gap);
-      });
-      if (!below) {
+      const { index } = roots.nearest(x, foot, z, owner, 1, ROOT, SHOOT);
+      if (index >= 0) below = kept(roots.spots, index);
+      else {
         below = [x - lean(words[at + 4]! & 255), foot, z - lean(words[at + 5]! & 255)];
         roots.add(below, [0, 1, 0], owner);
       }
@@ -327,15 +317,8 @@ export function* growTwigs(
   }
 }
 
-/** The cosine of how far a twig turns from the way of the wood, from one of the places on it to a clump. */
-function turnAt({ spots, ways }: Wood, index: number, [x, y, z]: Place, gap: number) {
-  const at = index * 3;
-  const along =
-    (x - spots[at]!) * ways[at]! +
-    (y - spots[at + 1]!) * ways[at + 1]! +
-    (z - spots[at + 2]!) * ways[at + 2]!;
-  return along / Math.max(gap, 1e-6);
-}
+const kept = (values: Float32Array, index: number) =>
+  [values[index * 3]!, values[index * 3 + 1]!, values[index * 3 + 2]!] as const;
 
 /** Puts down which way a twig came and how far, how thick it is at either end, and which way it set out. */
 function write(words: Uint16Array, at: number, way: Place, foot: number, out: Place, tip: number) {

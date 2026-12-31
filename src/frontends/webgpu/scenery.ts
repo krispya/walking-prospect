@@ -17,6 +17,7 @@ import {
   FAR_SHADE_SHARE,
   finestLimb,
   grainOf,
+  IN_THE_WAY,
   groundLevel,
   isDab,
   isMassDab,
@@ -29,7 +30,6 @@ import {
   SHOOTS,
   twigSight,
 } from './detail.ts';
-import { openBuffer } from './gpu.ts';
 import type { Mesh } from './meshes/builder.ts';
 import { mossLayers } from './meshes/creek.ts';
 import { buildBeyond, indexGround } from './meshes/ground.ts';
@@ -37,7 +37,7 @@ import { indexBlades, indexLimbs, indexQuads, GIRTH_BITS, LIMB_WORDS } from './m
 import { DROPS, RING_SIDE, RING_SIGHT } from './meshes/rings.ts';
 import { indexShore } from './meshes/shore.ts';
 import { sortByBlock, type Structures } from './meshes/structures.ts';
-import type { OpeningPipelines, Pipelines } from './pipelines.ts';
+import type { Pipelines } from './pipelines.ts';
 import type { Lawn, Quality } from './quality.ts';
 import { awayFrom, emptyBox, growBox, type Box, type Sight } from './sight.ts';
 import { SHADES } from './sun.ts';
@@ -63,23 +63,25 @@ export type Range = { box: Box; first: number; count: number; grain?: number; is
 
 export function createUploads(device: GPUDevice) {
   const buffers: GPUBuffer[] = [];
-  /** Makes a buffer to be filled in before it is unmapped. */
-  const open = (label: string, bytes: number, usage: GPUBufferUsageFlags) => {
-    const size = Math.ceil(bytes / 4) * 4;
-    const buffer = device.createBuffer({ label, size, usage, mappedAtCreation: true });
-    buffers.push(buffer);
-    return buffer;
-  };
+  /**
+   * Sends it to a buffer of its own. None of them are mapped to be filled in, for Safari hands that over only
+   * once it is done with all it was asked before, and the page would stand still until the shaders are compiled.
+   */
   const upload = (label: string, data: ArrayBufferView, usage: GPUBufferUsageFlags) => {
-    const buffer = open(label, data.byteLength, usage);
-    new Uint8Array(openBuffer(buffer)).set(
-      new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
-    );
-    buffer.unmap();
+    // Four bytes at a time is all that a buffer takes
+    const even = data.byteLength & ~3;
+    const size = Math.ceil(data.byteLength / 4) * 4;
+    const buffer = device.createBuffer({ label, size, usage: usage | GPUBufferUsage.COPY_DST });
+    buffers.push(buffer);
+    device.queue.writeBuffer(buffer, 0, data.buffer, data.byteOffset, even);
+    if (even < size) {
+      const last = new Uint8Array(4);
+      last.set(new Uint8Array(data.buffer, data.byteOffset + even, data.byteLength - even));
+      device.queue.writeBuffer(buffer, even, last);
+    }
     return buffer;
   };
   return {
-    open,
     upload,
     uploadMesh: (label: string, { vertices, indices }: Mesh): MeshBuffers => ({
       vertices: upload(`${label} vertices`, vertices, GPUBufferUsage.VERTEX),
@@ -117,7 +119,7 @@ type Uploads = ReturnType<typeof createUploads>;
 
 /** Lays out the clumps of leaves as LEAF_LAYOUT has them. In step with scripts/pack.ts. */
 async function growLeaves(
-  { open }: Uploads,
+  { upload }: Uploads,
   { area, groundHeight }: LandMap,
   { columns, blocks }: Trees['leaves'],
   wood: Wood,
@@ -128,8 +130,7 @@ async function growLeaves(
     ...Column[],
   ] &
     Record<number, Column>;
-  const buffer = open('Leaves', x.length * LEAF_WORDS * 2, GPUBufferUsage.VERTEX);
-  const words = new Uint16Array(openBuffer(buffer));
+  const words = new Uint16Array(x.length * LEAF_WORDS);
   const facing = (level: number) => Math.round((level * 254) / 31 - 127) & 255;
   const share = (level: number) => Math.round((level * 255) / 31);
   // Up from where a height of nothing is as it is packed
@@ -192,28 +193,27 @@ async function growLeaves(
     heaped += heap.length / LEAF_WORDS;
     await breathe();
   }
-  buffer.unmap();
-  const massBuffer = open('Masses', heaped * LEAF_WORDS * 2, GPUBufferUsage.VERTEX);
-  const all = new Uint16Array(openBuffer(massBuffer));
+  const all = new Uint16Array(heaped * LEAF_WORDS);
   let filled = 0;
   for (const heap of heaps) {
     all.set(heap, filled);
     filled += heap.length;
   }
-  massBuffer.unmap();
-  return { leaves: ranges, leafBuffer: buffer, masses, massBuffer };
+  const leafBuffer = upload('Leaves', words, GPUBufferUsage.VERTEX);
+  await breathe();
+  const massBuffer = upload('Masses', all, GPUBufferUsage.VERTEX);
+  return { leaves: ranges, leafBuffer, masses, massBuffer };
 }
 
 /** Lays out the wood as LIMB_LAYOUT has it. In step with scripts/pack.ts. */
 async function growLimbs(
-  { open }: Uploads,
+  { upload }: Uploads,
   { area }: LandMap,
   [ax, ay, az, bx, by, bz, foot, tip, kind, tree]: LimbColumns,
   blocks: readonly Block[],
   breathe: Breathe
 ) {
-  const buffer = open('Limbs', ax.length * LIMB_WORDS * 2, GPUBufferUsage.VERTEX);
-  const words = new Uint16Array(openBuffer(buffer));
+  const words = new Uint16Array(ax.length * LIMB_WORDS);
   const girths = new Uint16Array(ax.length);
   // Which of the columns each came from
   const origins = new Uint32Array(ax.length);
@@ -262,8 +262,8 @@ async function growLimbs(
   await workInSpells(bendLimbs(words, owners), breathe);
   const wood = await workInSpells(gatherWood(words, owners), breathe);
   for (let i = 0; i < counted.length; i++) words[i * LIMB_WORDS + 3]! |= counted[i]! << GIRTH_BITS;
-  buffer.unmap();
-  return { wood, grown: { limbs: ranges, limbBuffer: buffer, girths } };
+  const limbBuffer = upload('Limbs', words, GPUBufferUsage.VERTEX);
+  return { wood, grown: { limbs: ranges, limbBuffer, girths } };
 }
 
 /** The radius of a limb too thin to leave a mark on each of the shadow maps. */
@@ -309,7 +309,7 @@ export async function createScenery(
   breathe: Breathe
 ) {
   const { upload, uploadMesh } = uploads;
-  const { VERTEX, INDEX, COPY_DST } = GPUBufferUsage;
+  const { VERTEX, INDEX } = GPUBufferUsage;
   const { area } = land;
   const limb = indexLimbs();
   const laid = new Int16Array(countTiles(quality.lawns, quality.tile) * 2);
@@ -356,7 +356,7 @@ export async function createScenery(
     limb: { indices: upload('Limb', limb.indices, INDEX), ranges: limb.ranges },
     blades: upload('Blades', indexBlades(tufts * quality.blades), INDEX),
     /** Where the tiles of grass in sight are, for each of the lawns one after another. */
-    tiles: upload('Tiles', laid, VERTEX | COPY_DST),
+    tiles: upload('Tiles', laid, VERTEX),
     laid,
     /** The same tiles while they are sorted by how many blades each needs. */
     levels: Array.from({ length: BLADE_LEVELS }, (): number[] => []),
@@ -419,10 +419,19 @@ export function drawScenery(
   const solids = isShade ? pipelines.shades[shade]! : pipelines.solids;
   const inSight = (ranges: readonly Range[]) => findInSight(ranges, sight, eye, reach, coarse);
 
-  pass.setPipeline(solids.land);
+  // Some of what is near is left out for the child to be seen through it, and so it hides nothing by itself
+  let last: GPURenderPipeline | undefined;
+  const choose = (near: GPURenderPipeline, whole: GPURenderPipeline, away: number) => {
+    const next = !isShade && !isRough && away < IN_THE_WAY * coarse ? near : whole;
+    if (next !== last) pass.setPipeline((last = next));
+  };
+
   pass.setVertexBuffer(0, structures.vertices);
   pass.setIndexBuffer(structures.indices, 'uint32');
-  for (const { first, count } of inSight(structures.blocks)) pass.drawIndexed(count, 1, first);
+  for (const { away, first, count } of inSight(structures.blocks)) {
+    choose(pipelines.near.land, solids.land, away);
+    pass.drawIndexed(count, 1, first);
+  }
 
   if (!isShade && !isRough) {
     const { moss } = scenery;
@@ -444,14 +453,15 @@ export function drawScenery(
 
   if (trees) {
     const { limb, twigs } = scenery;
-    pass.setPipeline(solids.limb);
     pass.setVertexBuffer(0, trees.limbBuffer);
     pass.setIndexBuffer(limb.indices, 'uint16');
     for (const { away, first, count } of inSight(trees.limbs)) {
       const finest = Math.max(finestLimb(away, sparse), isShade ? twigs[shade]! : 0);
       const thick = countThicker(trees.girths, first, count, finest * 8192 * 0.8);
       const [from, indices] = limb.ranges[limbShape(isShade ? away * 2 : away, sparse)]!;
-      if (thick) pass.drawIndexed(indices, thick, from, 0, first);
+      if (!thick) continue;
+      choose(pipelines.near.limb, solids.limb, away);
+      pass.drawIndexed(indices, thick, from, 0, first);
     }
 
     // Near the child the sun comes through between the leaves
@@ -487,10 +497,10 @@ export function drawScenery(
 
     // What the leaves are on, as far off as anybody sees it
     if (!isShade && !isRough) {
-      pass.setPipeline(pipelines.twig);
       const far = twigSight(sparse);
       for (const { away, first, count } of leaves) {
         if (away > stemSight(sparse)) continue;
+        choose(pipelines.near.twig, pipelines.twig, away);
         const pieces = TWIG_PIECES + SHOOTS;
         if (away > far * SHOOT_SIGHT) pass.drawIndexed(3 * TWIG_PIECES, count, 6 * pieces, 0, first);
         else pass.drawIndexed(6 * pieces, count, 0, 0, first);
@@ -601,7 +611,7 @@ export function drawRings(
 /** The bare ground, which is all there is to see on white paper: it says where the wet falls. */
 export function drawGround(
   pass: GPURenderPassEncoder,
-  pipelines: OpeningPipelines,
+  pipelines: Pipelines,
   { ground }: { ground: Ground },
   sight: Sight,
   eye: ArrayLike<number>,

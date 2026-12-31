@@ -1,4 +1,5 @@
 import type { Spells } from '../../stream/breather.ts';
+import { createCubes } from './cubes.ts';
 import { GIRTH_BITS, LIMB_WORDS } from './meshes/plants.ts';
 
 /**
@@ -29,6 +30,7 @@ const AT_ONCE = 1024;
 const GIRTH = (1 << GIRTH_BITS) - 1;
 
 export type Way = [number, number, number];
+type Numbers = { [index: number]: number };
 export const dot = (a: ArrayLike<number>, b: ArrayLike<number>) =>
   a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
 export function toward(x: number, y: number, z: number): Way {
@@ -70,39 +72,22 @@ export function followLimb(words: Uint16Array, at: number) {
   const [from, into] = [bits & 0xfff, bits >> 12].map((way) => (way ? unpackWay(way) : straight));
   return {
     long,
-    at(t: number) {
+    /** Both put it in a list, from `k` on. */
+    at<List extends Numbers = Way>(t: number, list = [0, 0, 0] as unknown as List, k = 0) {
       const [u, v, w] = [t * t * (3 - 2 * t), t * (1 - t) * (1 - t) * long, t * t * (t - 1) * long];
-      return a.map((k, i) => k + run[i]! * u + from![i]! * v + into![i]! * w) as Way;
+      for (let i = 0; i < 3; i++) list[k + i] = a[i]! + run[i]! * u + from![i]! * v + into![i]! * w;
+      return list;
     },
-    way(t: number) {
+    way<List extends Numbers = Way>(t: number, list = [0, 0, 0] as unknown as List, k = 0) {
       const [u, v, w] = [6 * t * (1 - t), (1 - t) * (1 - 3 * t) * long, t * (3 * t - 2) * long];
-      return toward(...(run.map((k, i) => k * u + from![i]! * v + into![i]! * w) as Way));
-    },
-  };
-}
-
-/** What is about whatever place, of the wood of each tree. */
-function createLookup() {
-  const cells = new Map<number, number[]>();
-  const cell = (v: number) => Math.floor(v / BESIDE);
-  const key = (i: number, j: number, k: number, owner: number) =>
-    (((i & 0x1fff) * 0x400 + (j & 0x3ff)) * 0x2000 + (k & 0x1fff)) * 0x10000 + owner;
-  return {
-    add([x, y, z]: Way, owner: number, what: number) {
-      const at = key(cell(x), cell(y), cell(z), owner);
-      const list = cells.get(at);
-      if (list) list.push(what);
-      else cells.set(at, [what]);
-    },
-    *near([x, y, z]: Way, owner: number) {
-      for (let n = 0; n < 27; n++) {
-        const [i, j, k] = [
-          cell(x) + (n % 3) - 1,
-          cell(y) + (((n / 3) | 0) % 3) - 1,
-          cell(z) + ((n / 9) | 0) - 1,
-        ];
-        yield* cells.get(key(i, j, k, owner)) ?? [];
-      }
+      const x = run[0] * u + from![0] * v + into![0] * w;
+      const y = run[1] * u + from![1] * v + into![1] * w;
+      const z = run[2] * u + from![2] * v + into![2] * w;
+      const length = Math.sqrt(x * x + y * y + z * z) || 1;
+      list[k] = x / length;
+      list[k + 1] = y / length;
+      list[k + 2] = z / length;
+      return list;
     },
   };
 }
@@ -132,31 +117,47 @@ export function* bendLimbs(words: Uint16Array, owners: ArrayLike<number>): Spell
     if (other === undefined || girthOf(other) < girthOf(i)) begins.set(spot(at), i);
     ends.set(spot(at + 4), i);
   }
-  const lookup = createLookup();
-  for (let i = 0; i < count; i++) {
+  // Places all along each, a few to a cube. The last go in first, for a cube to give them in their own order
+  const pieces = longs.map((long) => Math.ceil(long / APART));
+  const room = count + pieces.reduce((sum, n) => sum + n, 0);
+  const places = createCubes(room, BESIDE);
+  const limbs = new Uint32Array(room);
+  for (let i = count - 1; i >= 0; i--) {
     if (i % AT_ONCE === 0) yield;
     const [a, b] = [endOf(words, i * LIMB_WORDS, 0), endOf(words, i * LIMB_WORDS, 4)];
-    const pieces = Math.ceil(longs[i]! / APART);
-    for (let k = 0; k <= pieces; k++) {
-      const t = k / Math.max(pieces, 1);
-      const place = a.map((v, axis) => v + (b[axis]! - v) * t) as Way;
-      lookup.add(place, owners[i]!, i);
+    for (let k = pieces[i]!; k >= 0; k--) {
+      const t = k / Math.max(pieces[i]!, 1);
+      const [x, y, z] = [0, 1, 2].map((axis) => a[axis]! + (b[axis]! - a[axis]!) * t) as Way;
+      limbs[places.add(x, y, z, owners[i]!)] = i;
     }
   }
   /** What a limb grows out of the side of, if anything. The foot of a trunk is close to much that grows on it. */
   const findBough = (i: number) => {
-    const from = endOf(words, i * LIMB_WORDS, 0);
+    const [x, y, z] = endOf(words, i * LIMB_WORDS, 0);
     const ending = ends.get(spot(i * LIMB_WORDS));
     if (ending !== undefined && ending !== i) return ending;
-    let [found, least] = [-1, Infinity];
-    for (const j of lookup.near(from, owners[i]!)) {
-      if (j === i || girthOf(j) <= girthOf(i)) continue;
-      const a = endOf(words, j * LIMB_WORDS, 0);
-      const long = dot([from[0] - a[0], from[1] - a[1], from[2] - a[2]], ways[j]!);
-      const off = Math.hypot(...from.map((v, k) => a[k]! + ways[j]![k]! * Math.max(long, 0) - v));
-      if (off < least) [found, least] = [j, off];
+    let [found, least] = [-1, BESIDE];
+    for (let n = 0; n < 27; n++) {
+      const cube = [
+        places.cell(x) + (n % 3) - 1,
+        places.cell(y) + (((n / 3) | 0) % 3) - 1,
+        places.cell(z) + ((n / 9) | 0) - 1,
+      ] as const;
+      let last = -1;
+      for (let p = places.first(...cube, owners[i]!); p >= 0; p = places.after(p)) {
+        const j = limbs[p]!;
+        if (j === last || j === i || girths[j]! <= girths[i]!) continue;
+        last = j;
+        const at = j * LIMB_WORDS;
+        const way = ways[j]!;
+        const [a, b, c] = [words[at]! / 64, words[at + 1]! / 256, words[at + 2]! / 64];
+        const long = Math.max((x - a) * way[0] + (y - b) * way[1] + (z - c) * way[2], 0);
+        const [u, v, w] = [a + way[0] * long - x, b + way[1] * long - y, c + way[2] * long - z];
+        const off = Math.sqrt(u * u + v * v + w * w);
+        if (off < least) [found, least] = [j, off];
+      }
     }
-    return least < BESIDE ? found : -1;
+    return found;
   };
   // Where each goes on from another, both go between the two: nearer to the way of the shorter, which has less
   // room to bend in

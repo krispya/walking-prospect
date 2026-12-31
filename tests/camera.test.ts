@@ -3,6 +3,7 @@ import { cameraState } from '@pmndrs/klipp';
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { cameraActions } from '../src/camera/actions.ts';
+import { IN_THE_WAY } from '../src/frontends/webgpu/detail.ts';
 import { IsActive, Lens, LensState, NoiseOf, ShakenShot, Shot, View } from '../src/camera/traits.ts';
 import { MoveInput } from '../src/input/traits.ts';
 import { Land } from '../src/land/traits.ts';
@@ -81,6 +82,22 @@ await test('a camera stays on the near side of the rails of the bridge, and goes
   } finally {
     world.destroy();
   }
+});
+
+await test('nothing is as far off as the child and not looked at for being in the way of them', async (t) => {
+  const { world, run } = await walkingWorld();
+  t.after(() => world.destroy());
+  const player = world.queryFirst(IsPlayer)!;
+  let furthest = 0;
+  for (let i = 0; i < 40; i++) {
+    // At a run, when the camera falls behind
+    world.set(MoveInput, { y: 1, sprint: true });
+    run(15);
+    const [x, , z] = player.get(Transform)!.position;
+    const [u, , w] = world.queryFirst(View)!.get(View)!.position;
+    furthest = Math.max(furthest, Math.hypot(u - x, w - z));
+  }
+  assert.ok(furthest > 3 && furthest < IN_THE_WAY, `the child is ${furthest} m off`);
 });
 
 await test('activating a camera takes the screen from the one that had it', async () => {

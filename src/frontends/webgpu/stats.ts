@@ -19,6 +19,11 @@ export function createStats(world: World) {
   let spent = 0;
   let changes = 0;
   let step = -1;
+  // A frame that is refused leaves no other sign on a phone than a picture that stands still
+  let trouble = '';
+  world.get(WebGPURenderer)!.gpu.device.addEventListener('uncapturederror', ({ error }) => {
+    trouble ||= error.message.slice(0, 200);
+  });
 
   return (now: number, cpu: number) => {
     const interval = last < 0 ? 0 : now - last;
@@ -50,6 +55,7 @@ export function createStats(world: World) {
       const { renderWidth, renderHeight, width, height } = targets;
       parts.push(`${renderWidth}x${renderHeight} to ${width}x${height}`);
     }
+    if (trouble) parts.push(trouble);
     line.textContent = `${renderer.quality.name} · ${parts.join(' · ')}`;
     since = 0;
     frames = 0;

@@ -1,5 +1,11 @@
-/** How long a piece of work may go on for, in milliseconds, before a frame gets a turn. */
+/**
+ * How long a piece of work may go on for, in milliseconds, before a frame gets a turn. Where frames are slow in
+ * coming it is longer, for a share of the time that they take. Otherwise a phone with much to draw would plant a
+ * few trees a second, and the picture would wait for them for ever.
+ */
 const SPELL = 4;
+const LONGEST = 24;
+const SHARE = 0.5;
 
 /** Lets a frame be drawn in the middle of a long piece of work, whenever it is called often enough. */
 export type Breathe = () => Promise<void>;
@@ -15,15 +21,18 @@ export const holdBreath: Breathe = () => Promise.resolve();
 export function createBreather(): Breathe {
   const { port1, port2 } = new MessageChannel();
   let began = performance.now();
+  let spell = SPELL;
   let turn: Promise<void> | undefined;
   return () => {
-    if (!turn && performance.now() - began < SPELL) return Promise.resolve();
+    const asked = performance.now();
+    if (!turn && asked - began < spell) return Promise.resolve();
     turn ??= new Promise((resolve) => {
       port1.onmessage = () => {
         // Nobody to listen for keeps nothing running
         port1.onmessage = null;
         turn = undefined;
         began = performance.now();
+        spell = Math.min(LONGEST, Math.max(SPELL, (began - asked) * SHARE));
         resolve();
       };
       port2.postMessage(0);

@@ -96,6 +96,45 @@ canvas {
   padding: 2rem;
 }
 
+#app > p + .again {
+  margin: 0 2rem;
+}
+
+.again {
+  padding: 8px 14px;
+  border: 1px solid #4a556880;
+  border-radius: 99px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* What the picture is waiting for, once it has been held up for a while. See note.ts. */
+.note {
+  position: fixed;
+  inset: auto 16px calc(env(safe-area-inset-bottom) + 20px);
+  display: grid;
+  place-items: center;
+  gap: 12px;
+  width: fit-content;
+  margin: 0 auto;
+  padding: 10px 16px;
+  border-radius: 20px;
+  background: #f9f8f6cc;
+  text-align: center;
+  font:
+    13px/1.4 ui-monospace,
+    monospace;
+  font-variant-numeric: tabular-nums;
+  color: #4a5568b3;
+  pointer-events: none;
+}
+
+.note .again {
+  pointer-events: auto;
+}
+
 /* The stick follows screen coordinates and leaves all touches to the canvas. */
 .touch-pad {
   position: fixed;

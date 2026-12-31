@@ -34,6 +34,12 @@ export const grainOf = (size: number) => Math.max(1, size / CLUMP);
 export const clumpShare = (away: number, sparse: number) =>
   Math.min(1, 1.2 * Math.min(1, (2 * sparse) / Math.max(away, 1)) ** 1.1);
 
+/**
+ * How far off a block may still have something in it that stands between the eye and the child, in metres.
+ * That is as long as the boom of the camera, and a little over. See fade.wgsl.
+ */
+export const IN_THE_WAY = 5;
+
 /** Whether a sprig is so far off that a plain dab will do for it, with nothing cut out. */
 export const isDab = (away: number, sparse: number) => away > 2 * sparse;
 

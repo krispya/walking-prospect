@@ -1,3 +1,4 @@
+import type { Track } from '../loading.ts';
 import { VERTEX_LAYOUT, type Gpu } from './gpu.ts';
 import { CREEK_LAYOUT } from './meshes/reaches.ts';
 import { CHILD_LAYOUT } from './meshes/child.ts';
@@ -38,6 +39,9 @@ const STANDING = SOLIDS.filter((name) => name !== 'child');
 
 /** What paints each of them, where it is not one of its own. */
 const FRAGMENTS: Partial<Record<Solid, string>> = { mass: 'leaf', limb: 'plant' };
+
+/** What of the picture may be between the eye and the child, and is seen through where it is. */
+const NEAR = ['land', 'limb', 'twig'] as const;
 
 const LAYOUTS: Record<Solid, GPUVertexBufferLayout[]> = {
   child: [CHILD_LAYOUT],
@@ -122,19 +126,49 @@ export function createLayouts(device: GPUDevice) {
   };
 }
 
-/** What it takes to draw the child in the rain on white paper. */
-export type OpeningPipelines = Awaited<ReturnType<typeof createPipelines>['opening']>;
-/** All of them. */
-export type Pipelines = Awaited<ReturnType<typeof createPipelines>['all']>;
+export type Pipelines = Awaited<ReturnType<typeof createPipelines>>;
 
-/** Compiles what the first picture needs, and only then the rest, for a phone does not do much at a time. */
-export function createPipelines(
+/**
+ * Asks the device for one thing to compile at a time, and for the next once it answers again. Chrome compiles off
+ * to the side and answers at once. Safari does it in line with whatever else it is asked for, and answers nothing
+ * until it is done. With fifty of them in a row a phone can take longer than Safari waits for an answer, which is a
+ * quarter of a minute, and then the page is left with nothing.
+ */
+export function createTurns(
+  device: Pick<GPUDevice, 'pushErrorScope' | 'popErrorScope'>,
+  track: Track = (work) => work
+) {
+  let turn: Promise<unknown> = Promise.resolve();
+  /** Anything that is answered will do. This one waits for nothing that is being drawn. */
+  const answer = () => {
+    device.pushErrorScope('validation');
+    return device.popErrorScope();
+  };
+  return <T>(compile: () => Promise<T>): Promise<T> => {
+    // In a box, or this would wait until it is compiled
+    const asked = turn.then(() => ({ made: compile() }));
+    turn = asked.then(answer).catch(() => {});
+    return track(asked.then(({ made }) => made));
+  };
+}
+
+/**
+ * Compiles all there is to draw with. Nobody walks until it is done: in Safari every frame would have to wait for
+ * the next of these, and the child would only stumble along.
+ */
+export async function createPipelines(
   { device, format }: Gpu,
   layouts: Layouts,
   { samples, upscaling, steps, lawns }: Quality,
-  shaders: Shaders
+  shaders: Shaders,
+  track?: Track
 ) {
   const isLight = steps.length > 0;
+  const inTurn = createTurns(device, track);
+  const drawWith = (made: GPURenderPipelineDescriptor) =>
+    inTurn(() => device.createRenderPipelineAsync(made));
+  const computeWith = (made: GPUComputePipelineDescriptor) =>
+    inTurn(() => device.createComputePipelineAsync(made));
   const compile = (label: string, code: string) => device.createShaderModule({ label, code });
   const sceneModule = compile('Scene', shaders.scene);
   const mirrorModule = compile('Mirror', shaders.mirror);
@@ -161,7 +195,7 @@ export function createPipelines(
       isWet?: boolean;
     } = {}
   ) =>
-    device.createRenderPipelineAsync({
+    drawWith({
       label: name,
       layout: options.isWet ? waterLayout : sceneLayout,
       vertex: {
@@ -191,7 +225,7 @@ export function createPipelines(
     });
 
   const drawShade = (name: Solid, view: number) =>
-    device.createRenderPipelineAsync({
+    drawWith({
       label: `${name} shade ${view}`,
       layout: layout(layouts.frame),
       vertex: {
@@ -243,7 +277,7 @@ export function createPipelines(
     targets: GPUColorTargetState | GPUColorTargetState[],
     constants?: Record<string, number>
   ) =>
-    device.createRenderPipelineAsync({
+    drawWith({
       label,
       layout: pipelineLayout,
       vertex: { module, entryPoint: vertex },
@@ -265,7 +299,7 @@ export function createPipelines(
       topology?: GPUPrimitiveTopology;
     } = {}
   ) =>
-    device.createRenderPipelineAsync({
+    drawWith({
       label: name,
       layout: layout(layouts.frame, layouts.rain),
       vertex: { module: rainModule, entryPoint: `${name}Vertex`, buffers: options.buffers },
@@ -277,7 +311,8 @@ export function createPipelines(
       primitive: { topology: options.topology ?? 'triangle-strip' },
     });
 
-  const compileOpening = async () => {
+  /** What it takes to draw the child in the rain on white paper, */
+  const compileForPaper = async () => {
     const [child, ground, sky, print, mirror, paint, rain, present] = await Promise.all([
       drawScene('child', LAYOUTS.child),
       drawScene('ground', [], { fragment: 'land' }),
@@ -304,7 +339,8 @@ export function createPipelines(
     return { child, ground, sky, print, mirror, paint, burst, spray, fall, present };
   };
 
-  const compileRest = async () => {
+  /** and the rest. */
+  const compileForLand = async () => {
     const nooksModule = compile('Nooks', shaders.nooks);
     const strokesModule = compile('Strokes', shaders.strokes);
     const glowModule = compile('Glow', shaders.glow);
@@ -325,6 +361,7 @@ export function createPipelines(
       childShade,
       grass,
       twig,
+      near,
       leafDab,
       massDab,
       water,
@@ -373,6 +410,11 @@ export function createPipelines(
         )
       ),
       drawScene('twig', [LEAF_LAYOUT], { fragment: 'plant' }),
+      Promise.all([
+        drawScene('land', LAYOUTS.land, { fragment: 'nearLand' }),
+        drawScene('limb', LAYOUTS.limb, { fragment: 'nearPlant' }),
+        drawScene('twig', [LEAF_LAYOUT], { fragment: 'nearPlant' }),
+      ]),
       drawScene('leaf', [LEAF_LAYOUT], { fragment: 'dab', constants: { DAB: 1 } }),
       drawScene('mass', [LEAF_LAYOUT], { fragment: 'dab', constants: { DAB: 1 } }),
       Promise.all([
@@ -450,7 +492,7 @@ export function createPipelines(
         layout(layouts.frame, layouts.glow),
         { format: HDR_FORMAT, blend: { color: add, alpha: add } }
       ),
-      device.createRenderPipelineAsync({
+      drawWith({
         label: 'Strokes',
         layout: layout(layouts.frame, layouts.strokes),
         vertex: { module: strokesModule, entryPoint: 'strokeVertex', buffers: [STROKE_LAYOUT] },
@@ -473,7 +515,7 @@ export function createPipelines(
       drawScreen('Spread', glowModule, ['glowVertex', 'spreadFragment'], layout(layouts.glow), {
         format: SOIL_FORMAT,
       }),
-      device.createComputePipelineAsync({
+      computeWith({
         label: 'Press',
         layout: 'auto',
         compute: { module: compile('Press', shaders.press), entryPoint: 'press' },
@@ -486,7 +528,7 @@ export function createPipelines(
             ['Drops', shaders.drops, 'scatter'],
           ] as const
         ).map(([label, code, entryPoint]) =>
-          device.createComputePipelineAsync({
+          computeWith({
             label,
             layout: 'auto',
             compute: { module: compile(label, code), entryPoint },
@@ -500,6 +542,7 @@ export function createPipelines(
       childShade,
       grass,
       twig,
+      near: byName(NEAR, near),
       dabs: { leaf: leafDab, mass: massDab },
       stream: water[0]!,
       pond: water[1]!,
@@ -524,13 +567,10 @@ export function createPipelines(
     };
   };
 
-  const opening = compileOpening();
-  return {
-    opening,
-    all: opening.then(async (pipelines) => ({ ...pipelines, ...(await compileRest()) })),
-  };
+  const [onPaper, onLand] = await Promise.all([compileForPaper(), compileForLand()]);
+  return { ...onPaper, ...onLand };
 }
 
-function byName<T extends Solid>(names: readonly T[], list: GPURenderPipeline[]) {
+function byName<T extends string>(names: readonly T[], list: GPURenderPipeline[]) {
   return Object.fromEntries(names.map((name, i) => [name, list[i]!])) as Record<T, GPURenderPipeline>;
 }

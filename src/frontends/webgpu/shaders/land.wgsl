@@ -404,6 +404,19 @@ fn layGround(p: vec3f, n: vec3f, away: f32, footprint: f32) -> Ground {
 
 @fragment
 fn landFragment(in: LandOut) -> SceneOut {
+  return paintLand(in);
+}
+
+/** The same for what may be in the way. */
+@fragment
+fn nearLandFragment(in: LandOut) -> LeafOut {
+  let solid = solidAt(in.world, BUILT);
+  let left = leftOf(in.clip.xy, solid);
+  if (left == 0u) { discard; }
+  return keepOnly(paintLand(in), left, solid);
+}
+
+fn paintLand(in: LandOut) -> SceneOut {
   let p = in.world;
   let flat = normalize(cross(dpdx(p), dpdy(p)));
   let footprint = max(length(dpdx(p.xz)), length(dpdy(p.xz)));
@@ -599,12 +612,11 @@ fn wireFragment(in: WireOut) -> SceneOut {
   // Drops hang in the squares, and have the sky in them
   let bead = step(0.86, hashCell(i32(floor(q.x)), i32(floor(q.y)) + 5)) * smoothstep(0.35, 0.05, max(pixel.x, pixel.y))
     * smoothstep(0.17, 0.10, length(fract(q) - vec2f(0.5, 0.93)));
-  let near = smoothstep(0.7, 1.8, distance(frame.camera.xyz, in.world));
   let far = 1.0 / in.clip.w;
   if (textureLoad(beneath, vec2i(in.clip.xy), 0).w < far * 0.998 - 0.01) { discard; }
   var out: SceneOut;
   let color = mix(srgb(0.10, 0.105, 0.11) * SKYLIGHT, SKYLIGHT * 0.8, max(0.06, bead));
-  out.color = vec4f(haze(color, in.world), max(cover, 0.7 * bead) * near);
+  out.color = vec4f(haze(color, in.world), max(cover, 0.7 * bead) * solidAt(in.world, LEAFY));
   return out;
 }
 

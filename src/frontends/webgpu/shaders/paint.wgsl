@@ -87,6 +87,34 @@ fn dabs(uv: vec2f, texel: vec2f) -> vec3f {
   return total.rgb / total.w;
 }
 
+/** Whatever has a lower number than this is only half there, and so are only some of its pixels. See fade.wgsl. */
+const HALF_THERE = -45.0;
+
+/** Whether any pixel close by is of something only half there. */
+fn isByFaded(uv: vec2f, texel: vec2f) -> bool {
+  for (var i = 0; i < 4; i++) {
+    let o = select(vec2f(-1.4), vec2f(0.6), vec2<bool>((i & 1) == 1, i > 1));
+    if (any(textureGather(2, surfaces, bilinear, uv + o * texel) < vec4f(HALF_THERE))) { return true; }
+  }
+  return false;
+}
+
+/**
+ * The outline of what is only half there. From one pixel to the next there would be a line round every dot of it, so
+ * it goes by how much of it there is in a patch on one side and on the other. It fades as the thing does.
+ */
+fn outlineOf(uv: vec2f, texel: vec2f) -> f32 {
+  var across = 0.0;
+  var down = 0.0;
+  for (var i = 0; i < 4; i++) {
+    let side = select(-1.0, 1.0, (i & 1) == 1);
+    let beside = select(-1.0, 1.0, i > 1);
+    across += side * dot(saturate(textureGather(2, surfaces, bilinear, uv + vec2f(side * 2.0, beside) * texel) / FADED_ID), vec4f(0.125));
+    down += side * dot(saturate(textureGather(2, surfaces, bilinear, uv + vec2f(beside, side * 2.0) * texel) / FADED_ID), vec4f(0.125));
+  }
+  return smoothstep(0.12, 0.8, length(vec2f(across, down)));
+}
+
 struct Edges {
   // Between the things in the world, and where the child is in front of it
   world: f32,
@@ -104,15 +132,17 @@ fn findEdges(uv: vec2f, reach: vec2f) -> Edges {
   var most = 0.0;
   var bend = 0.0;
   var turn = 0.0;
+  var isFaint = false;
   var offsets = array<vec2f, 4>(vec2f(1, 0), vec2f(0, 1), vec2f(0.7, 0.7), vec2f(0.7, -0.7));
   let inverse = 1.0 / middle.w;
   for (var i = 0; i < 4; i++) {
     let a = surfaceAt(uv + offsets[i] * reach);
     let b = surfaceAt(uv - offsets[i] * reach);
-    low = min(low, min(a.z, b.z));
-    high = max(high, max(a.z, b.z));
     least = min(least, min(childCover(a.z), childCover(b.z)));
     most = max(most, max(childCover(a.z), childCover(b.z)));
+    if (min(middle.z, min(a.z, b.z)) < HALF_THERE) { isFaint = true; continue; }
+    low = min(low, min(a.z, b.z));
+    high = max(high, max(a.z, b.z));
     // One over the distance runs straight across anything flat, so only real steps show
     bend = max(bend, abs(1.0 / a.w + 1.0 / b.w - 2.0 * inverse) / inverse);
     turn = max(turn, length(a.xy - b.xy));
@@ -122,7 +152,9 @@ fn findEdges(uv: vec2f, reach: vec2f) -> Edges {
   let steps = smoothstep(0.05, 0.16, bend);
   let creases = smoothstep(0.5, 1.0, turn);
   out.outline = most - least;
-  out.world = max(max(ids, steps), creases * 0.8) * (1.0 - most);
+  out.world = max(max(ids, steps), creases * 0.8);
+  if (isFaint) { out.world = max(out.world, outlineOf(uv, 1.0 / frame.viewport.xy)); }
+  out.world *= 1.0 - most;
   out.folds = max(ids, creases * 0.6) * inside * least;
   return out;
 }
@@ -179,7 +211,9 @@ fn paintFragment(in: PaintOut) -> @location(0) vec4f {
   var picture = PAPER;
   if (washed > 0.0 && childHere < 1.0) {
     // The further off, the broader the brush
-    let broad = mix(1.35, mix(0.55, 1.25, smoothstep(6.0, 60.0, along)), settled);
+    var broad = mix(1.35, mix(0.55, 1.25, smoothstep(6.0, 60.0, along)), settled);
+    // and broad enough to make one color of what is seen through something and what that is
+    if (isByFaded(in.uv, texel)) { broad = max(broad, 1.2 / scale); }
     let flat = dabs(in.uv, broad * scale * texel);
     picture = flat;
     if (!isDry) {
