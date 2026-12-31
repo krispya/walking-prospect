@@ -3,7 +3,8 @@
  * keepers of the park have counted, and some of their names stand for a few that are hard to tell apart from
  * the path. Under them come the shrubs, and then what comes up out of the leaf litter every spring: garlic
  * mustard, ferns, ivy, wild geranium, bluebells and mugwort, with blue flag and spatterdock at the edge of
- * the pool.
+ * the pool. The vines are on the fences, goldenrod is in the open, and mayapple, star-of-Bethlehem and violets
+ * are low down in the shade.
  */
 export const SPECIES = [
   'redOak',
@@ -41,5 +42,11 @@ export const SPECIES = [
   'mugwort',
   'flag',
   'spatterdock',
+  'bittersweet',
+  'porcelainBerry',
+  'goldenrod',
+  'mayapple',
+  'starOfBethlehem',
+  'violet',
 ] as const;
 export type Species = (typeof SPECIES)[number];

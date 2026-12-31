@@ -5,6 +5,7 @@ import { joinRecords, type Block, type Trees } from '../../flora/load.ts';
 import { BELOW, unpack, type LandMap, type WholeLand } from '../../land/load.ts';
 import { workInSpells, type Breathe } from '../../stream/breather.ts';
 import type { Column } from '../../stream/columns.ts';
+import { bendLimbs } from './boughs.ts';
 import { findLone, gatherMasses, LEAF_WORDS, LEAST_MASS_DABS, LONE, MASS_DABS } from './crowns.ts';
 import {
   BLADE_LEVELS,
@@ -21,7 +22,7 @@ import {
   isMassDab,
   LEAST_LEAF_DABS,
   leafDabs,
-  limbSides,
+  limbShape,
   massDabs,
   SHOOT_SIGHT,
   stemSight,
@@ -32,14 +33,7 @@ import { openBuffer } from './gpu.ts';
 import type { Mesh } from './meshes/builder.ts';
 import { mossLayers } from './meshes/creek.ts';
 import { buildBeyond, indexGround } from './meshes/ground.ts';
-import {
-  indexBlades,
-  indexLimbs,
-  indexQuads,
-  joinLimbs,
-  GIRTH_BITS,
-  LIMB_WORDS,
-} from './meshes/plants.ts';
+import { indexBlades, indexLimbs, indexQuads, GIRTH_BITS, LIMB_WORDS } from './meshes/plants.ts';
 import { DROPS, RING_SIDE, RING_SIGHT } from './meshes/rings.ts';
 import { indexShore } from './meshes/shore.ts';
 import { sortByBlock, type Structures } from './meshes/structures.ts';
@@ -47,7 +41,7 @@ import type { OpeningPipelines, Pipelines } from './pipelines.ts';
 import type { Lawn, Quality } from './quality.ts';
 import { awayFrom, emptyBox, growBox, type Box, type Sight } from './sight.ts';
 import { SHADES } from './sun.ts';
-import { gatherWood, growTwigs, type Wood } from './twigs.ts';
+import { gatherWood, growTwigs, ownerOf, TWIG_PIECES, type Wood } from './twigs.ts';
 import { buildBanks } from './water/banks.ts';
 import type { Stream } from './water/flow.ts';
 
@@ -221,6 +215,8 @@ async function growLimbs(
   const buffer = open('Limbs', ax.length * LIMB_WORDS * 2, GPUBufferUsage.VERTEX);
   const words = new Uint16Array(openBuffer(buffer));
   const girths = new Uint16Array(ax.length);
+  // Which of the columns each came from
+  const origins = new Uint32Array(ax.length);
   // How many times as thick each counts as, for the few that are left of a sapling not to be left out
   const counted = new Uint8Array(ax.length);
   const ranges: Range[] = [];
@@ -243,6 +239,7 @@ async function growLimbs(
       const own = order[i]! % count;
       const from = first + own;
       const at = (first + i) * LIMB_WORDS;
+      origins[first + i] = from;
       words[at] = ax[from]! * 2;
       words[at + 1] = ay[from]! * 8;
       words[at + 2] = az[from]! * 2;
@@ -261,10 +258,12 @@ async function growLimbs(
     ranges.push({ box: measure.box(), first, count });
     await breathe();
   }
-  joinLimbs(words);
+  const owners = Array.from(origins, (from) => ownerOf(kind[from]!, tree[from]!));
+  await workInSpells(bendLimbs(words, owners), breathe);
+  const wood = await workInSpells(gatherWood(words, owners), breathe);
   for (let i = 0; i < counted.length; i++) words[i * LIMB_WORDS + 3]! |= counted[i]! << GIRTH_BITS;
   buffer.unmap();
-  return { limbs: ranges, limbBuffer: buffer, girths };
+  return { wood, grown: { limbs: ranges, limbBuffer: buffer, girths } };
 }
 
 /** The radius of a limb too thin to leave a mark on each of the shadow maps. */
@@ -351,7 +350,8 @@ export async function createScenery(
     structures: { ...uploadMesh('Structures', structures), blocks: structures.blocks },
     wire: { ...uploadMesh('Wire', wire), blocks: wire.blocks },
     trees: undefined as
-      (Awaited<ReturnType<typeof growLeaves>> & Awaited<ReturnType<typeof growLimbs>>) | undefined,
+      | (Awaited<ReturnType<typeof growLeaves>> & Awaited<ReturnType<typeof growLimbs>>['grown'])
+      | undefined,
     quads: upload('Quads', indexQuads(Math.max(quality.loneLeaves, MASS_DABS, tufts, DROPS)), INDEX),
     limb: { indices: upload('Limb', limb.indices, INDEX), ranges: limb.ranges },
     blades: upload('Blades', indexBlades(tufts * quality.blades), INDEX),
@@ -374,12 +374,15 @@ export async function createScenery(
       const leaves = joinRecords(parts.map((part) => part.leaves));
       await breathe();
       const limbs = joinRecords(parts.map((part) => part.limbs));
-      const wood = gatherWood(limbs.columns as LimbColumns);
+      const { wood, grown } = await growLimbs(
+        uploads,
+        land,
+        limbs.columns as LimbColumns,
+        limbs.blocks,
+        breathe
+      );
       await breathe();
-      const trees = {
-        ...(await growLeaves(uploads, land, leaves, wood, breathe)),
-        ...(await growLimbs(uploads, land, limbs.columns as LimbColumns, limbs.blocks, breathe)),
-      };
+      const trees = { ...(await growLeaves(uploads, land, leaves, wood, breathe)), ...grown };
       for (const old of [this.trees?.leafBuffer, this.trees?.massBuffer, this.trees?.limbBuffer])
         old?.destroy();
       this.trees = trees;
@@ -447,7 +450,7 @@ export function drawScenery(
     for (const { away, first, count } of inSight(trees.limbs)) {
       const finest = Math.max(finestLimb(away, sparse), isShade ? twigs[shade]! : 0);
       const thick = countThicker(trees.girths, first, count, finest * 8192 * 0.8);
-      const [from, indices] = limb.ranges[limbSides(isShade ? away * 2 : away, sparse)]!;
+      const [from, indices] = limb.ranges[limbShape(isShade ? away * 2 : away, sparse)]!;
       if (thick) pass.drawIndexed(indices, thick, from, 0, first);
     }
 
@@ -488,7 +491,9 @@ export function drawScenery(
       const far = twigSight(sparse);
       for (const { away, first, count } of leaves) {
         if (away > stemSight(sparse)) continue;
-        pass.drawIndexed(6 * (away > far * SHOOT_SIGHT ? 1 : 1 + SHOOTS), count, 0, 0, first);
+        const pieces = TWIG_PIECES + SHOOTS;
+        if (away > far * SHOOT_SIGHT) pass.drawIndexed(3 * TWIG_PIECES, count, 6 * pieces, 0, first);
+        else pass.drawIndexed(6 * pieces, count, 0, 0, first);
       }
     }
   }

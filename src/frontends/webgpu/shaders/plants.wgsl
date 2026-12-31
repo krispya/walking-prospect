@@ -11,111 +11,38 @@ struct PlantOut {
   // Its color, and how much light comes through it
   @location(3) color: vec4f,
   @location(4) @interpolate(flat) id: f32,
-  // Where it is on a sprig of leaves, how wide next to its length each leaf is or what shape, and its number
+  // Where it is on a sprig of leaves, which sprig that is, and its number
   @location(5) sprig: vec2f,
   @location(6) @interpolate(flat) leaf: vec2f,
+  // The color of the other side of its leaves, or of the eyes of its flowers
+  @location(7) @interpolate(flat) other: vec3f,
 };
 
-// In place of a width, for the needles of a pine and for catkins. See sprigAt.
-const SPRAY = 0.96;
-const TASSEL = 0.03;
-
+/** How a plant looks in the first week of May. See foliage.ts, which has one for each kind. */
 struct Foliage {
-  // Two colors a tree can be between
+  // Two colors a plant can be between, and that of the other side of its leaves
   one: vec3f,
   two: vec3f,
-  // How long a leaf is next to its clump, and how wide next to its length or which of SHAPES
+  under: vec3f,
+  // How long a sprig is next to its clump, how far it hangs, how flat it lies, and how much of the crown it leaves bare
   long: f32,
-  wide: f32,
-  // How far it hangs, how flat it lies, and how much of the crown it leaves bare
   droop: f32,
   level: f32,
   bare: f32,
-  // What is in flower on it, or in seed: the color, the shape, and how much of it all
+  // How much light comes through a leaf, and roughly how wide one is next to its length
+  thin: f32,
+  wide: f32,
+  // Whether it is on twigs, or how it stands if it is not
+  habit: u32,
+  // What is in flower on it, or in seed: the colors, the sprig, how much of it all, how long next to one of leaves,
+  // and how far it hangs
   petal: vec3f,
-  bunch: f32,
-  bloom: f32,
+  eye: vec3f,
+  bunch: u32,
+  share: f32,
+  span: f32,
+  hang: f32,
 };
-
-/**
- * In the order of SPECIES, as they are on the coast of New York in the first week of May. Maples, elms,
- * cherries and tulip trees are in leaf. The oaks are half out, yellow and bronze, and hung with catkins.
- * Ash, locust and sycamore are hardly begun, and the sky shows through them.
- */
-fn foliage(kind: u32) -> Foliage {
-  switch kind {
-    // Red oak: folded, downy leaves the color of olives and old gold
-    case 0u: { return Foliage(srgb(0.45, 0.53, 0.21), srgb(0.57, 0.59, 0.29), 0.27, LOBED, 0.55, 0.0, 0.16, srgb(0.69, 0.64, 0.30), TASSEL, 0.20); }
-    // Pin oak: finer, and cut deeper
-    case 1u: { return Foliage(srgb(0.46, 0.57, 0.22), srgb(0.58, 0.63, 0.30), 0.23, LOBED, 0.35, 0.1, 0.20, srgb(0.67, 0.65, 0.31), TASSEL, 0.20); }
-    // White oak: the last of them, pink and silver
-    case 2u: { return Foliage(srgb(0.55, 0.61, 0.39), srgb(0.66, 0.61, 0.46), 0.25, LOBED, 0.45, 0.0, 0.28, srgb(0.70, 0.67, 0.38), TASSEL, 0.16); }
-    // Tulip tree: one of the first, and the brightest
-    case 3u: { return Foliage(srgb(0.36, 0.59, 0.19), srgb(0.54, 0.71, 0.27), 0.31, 0.90, 0.30, 0.1, 0.06, vec3f(0.0), 0.0, 0.0); }
-    // Sweetgum: small stars
-    case 4u: { return Foliage(srgb(0.37, 0.58, 0.18), srgb(0.54, 0.68, 0.25), 0.27, STAR, 0.35, 0.1, 0.14, srgb(0.70, 0.72, 0.36), CLUSTER, 0.05); }
-    // Black cherry: shining, with the first of its white tassels
-    case 5u: { return Foliage(srgb(0.29, 0.47, 0.15), srgb(0.46, 0.57, 0.23), 0.27, 0.40, 0.45, 0.0, 0.05, srgb(0.88, 0.89, 0.80), TASSEL, 0.09); }
-    // Elm: small leaves in rows, among bunches of pale seed
-    case 6u: { return Foliage(srgb(0.31, 0.51, 0.17), srgb(0.50, 0.63, 0.24), 0.25, 0.53, 0.30, 0.25, 0.08, srgb(0.70, 0.74, 0.42), CLUSTER, 0.10); }
-    // Hackberry
-    case 7u: { return Foliage(srgb(0.40, 0.57, 0.20), srgb(0.57, 0.67, 0.27), 0.23, 0.44, 0.35, 0.1, 0.17, vec3f(0.0), 0.0, 0.0); }
-    // Red maple: its keys hang red among leaves that are red themselves when they open
-    case 8u: { return Foliage(srgb(0.34, 0.52, 0.18), srgb(0.50, 0.56, 0.26), 0.28, STAR, 0.35, 0.2, 0.05, srgb(0.62, 0.33, 0.27), CLUSTER, 0.09); }
-    // Sugar maple, and the Norway maple that is so much like it: full, flat and bright, with yellow flowers
-    case 9u: { return Foliage(srgb(0.32, 0.55, 0.16), srgb(0.49, 0.66, 0.21), 0.32, STAR, 0.30, 0.35, 0.02, srgb(0.70, 0.76, 0.28), CLUSTER, 0.09); }
-    // Beech: silk, in level sprays, with the light coming through it
-    case 10u: { return Foliage(srgb(0.38, 0.61, 0.18), srgb(0.55, 0.71, 0.27), 0.26, 0.52, 0.25, 0.7, 0.03, vec3f(0.0), 0.0, 0.0); }
-    // London plane and sycamore: late, small, gray with down
-    case 11u: { return Foliage(srgb(0.48, 0.60, 0.32), srgb(0.60, 0.66, 0.41), 0.31, STAR, 0.35, 0.1, 0.36, srgb(0.56, 0.45, 0.26), CLUSTER, 0.06); }
-    // Ash and hickory: only just open
-    case 12u: { return Foliage(srgb(0.42, 0.55, 0.23), srgb(0.56, 0.57, 0.30), 0.40, COMPOUND, 0.40, 0.0, 0.38, vec3f(0.0), 0.0, 0.0); }
-    // Linden: hearts
-    case 13u: { return Foliage(srgb(0.35, 0.57, 0.18), srgb(0.51, 0.68, 0.25), 0.28, 0.88, 0.40, 0.2, 0.06, vec3f(0.0), 0.0, 0.0); }
-    // Birch
-    case 14u: { return Foliage(srgb(0.39, 0.57, 0.20), srgb(0.55, 0.67, 0.26), 0.21, 0.62, 0.95, 0.0, 0.10, srgb(0.62, 0.54, 0.28), TASSEL, 0.12); }
-    // Cottonwood
-    case 15u: { return Foliage(srgb(0.38, 0.57, 0.21), srgb(0.58, 0.67, 0.29), 0.27, 0.90, 0.45, 0.0, 0.10, vec3f(0.0), 0.0, 0.0); }
-    // Willow
-    case 16u: { return Foliage(srgb(0.42, 0.57, 0.23), srgb(0.62, 0.69, 0.29), 0.40, 0.17, 1.00, 0.0, 0.05, vec3f(0.0), 0.0, 0.0); }
-    // Black locust and pagoda tree: the last to wake
-    case 17u: { return Foliage(srgb(0.45, 0.58, 0.27), srgb(0.60, 0.66, 0.36), 0.38, COMPOUND, 0.40, 0.1, 0.42, vec3f(0.0), 0.0, 0.0); }
-    // Hornbeam
-    case 18u: { return Foliage(srgb(0.32, 0.53, 0.17), srgb(0.49, 0.65, 0.24), 0.22, 0.46, 0.35, 0.3, 0.03, srgb(0.62, 0.70, 0.34), TASSEL, 0.05); }
-    // Hawthorn: may
-    case 19u: { return Foliage(srgb(0.26, 0.45, 0.14), srgb(0.41, 0.57, 0.21), 0.21, LOBED, 0.10, 0.2, 0.0, srgb(0.93, 0.92, 0.87), CLUSTER, 0.26); }
-    // Dogwood: white, in level tiers, over leaves that are only starting
-    case 20u: { return Foliage(srgb(0.40, 0.57, 0.22), srgb(0.55, 0.64, 0.29), 0.25, 0.56, 0.05, 0.8, 0.05, srgb(0.95, 0.94, 0.89), CLUSTER, 0.45); }
-    // Crabapple: pink, and coming down
-    case 21u: { return Foliage(srgb(0.32, 0.50, 0.18), srgb(0.48, 0.58, 0.26), 0.22, 0.54, 0.20, 0.1, 0.03, srgb(0.93, 0.77, 0.81), CLUSTER, 0.30); }
-    // White pine: soft, blue-green, in level boughs
-    case 22u: { return Foliage(srgb(0.16, 0.29, 0.21), srgb(0.30, 0.43, 0.30), 0.50, SPRAY, 0.10, 0.6, 0.0, srgb(0.60, 0.62, 0.36), TASSEL, 0.04); }
-    // Holly: dark and shining
-    case 23u: { return Foliage(srgb(0.085, 0.20, 0.10), srgb(0.19, 0.33, 0.15), 0.21, 0.50, 0.15, 0.1, 0.0, vec3f(0.0), 0.0, 0.0); }
-    // Spicebush: the first green in the woods
-    case 24u: { return Foliage(srgb(0.41, 0.61, 0.21), srgb(0.57, 0.70, 0.29), 0.27, 0.45, 0.20, 0.3, 0.06, vec3f(0.0), 0.0, 0.0); }
-    // Arrowwood: pleated, with flat heads of buds
-    case 25u: { return Foliage(srgb(0.29, 0.49, 0.16), srgb(0.45, 0.61, 0.23), 0.24, 0.74, 0.15, 0.2, 0.03, srgb(0.78, 0.80, 0.64), CLUSTER, 0.07); }
-    // Jetbead: pleated too, with a white flower of four petals at the end of each twig
-    case 26u: { return Foliage(srgb(0.29, 0.51, 0.18), srgb(0.46, 0.63, 0.25), 0.25, 0.54, 0.15, 0.3, 0.02, srgb(0.94, 0.95, 0.92), CLUSTER, 0.10); }
-    // Garlic mustard, up to the knee, white at the top
-    case 27u: { return Foliage(srgb(0.27, 0.48, 0.16), srgb(0.44, 0.62, 0.25), 0.30, 0.86, 0.05, 0.3, 0.0, srgb(0.93, 0.95, 0.90), CLUSTER, 0.20); }
-    // Ferns, just unrolled
-    case 28u: { return Foliage(srgb(0.34, 0.50, 0.21), srgb(0.48, 0.61, 0.30), 0.62, FROND, 0.10, 0.2, 0.0, vec3f(0.0), 0.0, 0.0); }
-    // Ivy: last year's, dark, with new leaves on it
-    case 29u: { return Foliage(srgb(0.10, 0.23, 0.11), srgb(0.24, 0.38, 0.16), 0.29, STAR, 0.05, 1.3, 0.0, srgb(0.42, 0.58, 0.22), STAR, 0.16); }
-    // Wild geranium
-    case 30u: { return Foliage(srgb(0.30, 0.50, 0.18), srgb(0.44, 0.60, 0.26), 0.33, STAR, 0.05, 0.6, 0.0, srgb(0.76, 0.58, 0.75), CLUSTER, 0.10); }
-    // Virginia bluebells, on their way out
-    case 31u: { return Foliage(srgb(0.38, 0.56, 0.27), srgb(0.51, 0.65, 0.35), 0.36, 0.46, 0.15, 0.2, 0.0, srgb(0.54, 0.63, 0.86), CLUSTER, 0.20); }
-    // Mugwort, gray under
-    case 32u: { return Foliage(srgb(0.31, 0.43, 0.23), srgb(0.46, 0.55, 0.35), 0.30, LOBED, -0.20, 0.1, 0.0, vec3f(0.0), 0.0, 0.0); }
-    // Blue flag: blades that stand in the water
-    case 33u: { return Foliage(srgb(0.25, 0.45, 0.22), srgb(0.41, 0.59, 0.31), 1.00, 0.10, -2.60, 0.0, 0.0, srgb(0.42, 0.36, 0.74), CLUSTER, 0.03); }
-    // Spatterdock: pads at the top of the water
-    default: { return Foliage(srgb(0.25, 0.42, 0.14), srgb(0.43, 0.54, 0.22), 0.50, 0.90, 0.0, 2.4, 0.0, srgb(0.85, 0.74, 0.16), CLUSTER, 0.02); }
-  }
-}
 
 /** As much color as a leaf has on a gray day, wet, with the sky on it. */
 fn freshOf(color: vec3f) -> vec3f {
@@ -129,11 +56,6 @@ const HALF_GROWN = 0.84;
 /** How large they are of one kind, next to that. */
 fn grownOf(kind: u32) -> f32 {
   return select(1.0, HALF_GROWN, kind < 22u);
-}
-
-/** What keeps its leaves all winter lets little light through them. */
-fn thinOf(kind: u32) -> f32 {
-  return select(0.62, 0.24, kind == 22u || kind == 23u || kind == 29u);
 }
 
 /** The four corners of a leaf from the numbers 0 to 3: its foot, either side, and its tip. */
@@ -237,11 +159,25 @@ fn twigBack(twig: u32) -> vec3f {
   return -unpack4x8snorm(twig).xyz * 4.0;
 }
 
+/**
+ * What a twig bends toward on its way: it sets out along the wood it is on, and turns to its leaves from there.
+ * In step with arrive in twigs.ts.
+ */
+fn twigBend(middle: vec3f, twig: vec2u) -> vec3f {
+  let back = twigBack(twig.x);
+  return middle + back + unpack4x8snorm(twig.y).xyz * length(back) * TWIG_BOW;
+}
+
+/** Where a twig is, from 0 at the wood to 1 in the middle of its leaves. */
+fn alongTwig(middle: vec3f, twig: vec2u, t: f32) -> vec3f {
+  let bend = twigBend(middle, twig);
+  return mix(mix(middle + twigBack(twig.x), bend, t), mix(bend, middle, t), t);
+}
+
 /** One of the shoots round the end of a twig, that its leaves are on. The first is the end of it. Those of a pine and of a beech lie flat. */
-fn shootOf(middle: vec3f, size: f32, around: vec3f, twig: u32, instance: u32, shoot: u32, kind: u32) -> Shoot {
-  let back = twigBack(twig);
-  let gap = max(length(back), 0.01);
-  let ahead = -back / gap;
+fn shootOf(middle: vec3f, size: f32, around: vec3f, twig: vec2u, instance: u32, shoot: u32, kind: u32) -> Shoot {
+  let gap = max(length(twigBack(twig.x)), 0.01);
+  let ahead = normalize(middle - twigBend(middle, twig) + vec3f(0.0, 1e-4, 0.0));
   if (shoot == 0u) { return Shoot(middle, middle + (ahead * 0.45 + around * 0.2) * size); }
   let salt = instance * 97u + shoot * 1301u;
   let r = vec3f(hash1(salt), hash1(salt + 1u), hash1(salt + 2u));
@@ -250,7 +186,7 @@ fn shootOf(middle: vec3f, size: f32, around: vec3f, twig: u32, instance: u32, sh
   let turn = (f32(shoot) + 0.6 * r.x) * 2.4 + f32(instance & 63u);
   let level = vec3f(1.0, select(1.0, 0.25, kind == 22u || kind == 10u || kind == 20u), 1.0);
   let out_ = (side * cos(turn) + cross(ahead, side) * sin(turn)) * level;
-  let foot = middle - ahead * min(gap * 0.8, size * 0.62 * (f32(shoot) - 0.6 * r.y) / f32(SHOOTS));
+  let foot = alongTwig(middle, twig, 1.0 - min(0.8, size * 0.62 * (f32(shoot) - 0.6 * r.y) / f32(SHOOTS) / gap));
   return Shoot(foot, foot + (normalize(out_ + (ahead * mix(0.2, 0.9, r.y) + around * 0.45) * level)) * size * mix(0.5, 0.82, r.z));
 }
 
@@ -269,7 +205,7 @@ fn leafVertex(
   @location(0) packed: vec4u,
   @location(1) facing: u32,
   @location(2) more: u32,
-  @location(3) twig: u32,
+  @location(3) twig: vec2u,
   @builtin(vertex_index) index: u32,
   @builtin(instance_index) instance: u32
 ) -> PlantOut {
@@ -297,23 +233,66 @@ fn leafVertex(
   let count = clamp(most * pow(15.0 / max(away, 15.0), 0.92), LEAST_LEAF_DABS, most);
   let kept = saturate(count - f32(leaf));
   let seed = hash1(instance * 61u + leaf * 7919u + 11u);
-  if (kept <= 0.0 || seed < looks.bare) { return hidden(); }
-  // Some of them are flowers, and there are more of those at the top
-  let isBloom = hash1(instance * 61u + leaf * 7919u + 18u) < looks.bloom * bloomAt(kind, state.y, leaf);
-  let r = vec3f(hash1(instance * 61u + leaf * 7919u + 12u), hash1(instance * 61u + leaf * 7919u + 13u), hash1(instance * 61u + leaf * 7919u + 14u));
-  let s = vec3f(hash1(instance * 61u + leaf * 7919u + 15u), hash1(instance * 61u + leaf * 7919u + 16u), hash1(instance * 61u + leaf * 7919u + 17u)) - 0.5;
+  let isStem = looks.habit == STEM_HABIT;
+  // Some of them are flowers. What has a single stem has them at the top of it.
+  let isTop = isStem && leaf == 0u;
+  let isLevel = looks.habit == LEVEL_HABIT;
+  let isBloom = (isTop || !isStem) && !(isLevel && (leaf & 1u) == 0u) && hash1(instance * 61u + leaf * 7919u + 18u) < looks.share;
+  if (kept <= 0.0 || (seed < looks.bare && !isTop)) { return hidden(); }
+  // and among level leaves each goes with the one before it
+  let place = leaf - select(0u, 1u, isLevel && isBloom);
+  let salt = instance * 61u + place * 7919u;
+  let r = vec3f(hash1(salt + 12u), hash1(salt + 13u), hash1(salt + 14u));
+  let s = vec3f(hash1(salt + 15u), hash1(salt + 16u), hash1(salt + 17u)) - 0.5;
 
   // Somewhere in a ball round the point, more of them out towards the light
   let turn = r.x * TAU;
   let level = r.y * 2.0 - 1.0;
   let ball = vec3f(cos(turn) * sqrt(1.0 - level * level), level * mix(1.0, 0.45, looks.level), sin(turn) * sqrt(1.0 - level * level));
   var foot = middle + (ball * pow(r.z, 0.4) * 0.66 + around * 0.12) * size;
-  let larger = sqrt(select(LEAFAGE.x, LEAFAGE.y, isLone) / (count * min(1.0, 1.1 * share))) * kept * stays * mix(0.75, 1.25, s.x + 0.5);
+  // Those that are left cover for the rest. What stands by itself in the open is no larger for it.
+  let covers = min(sqrt(select(LEAFAGE.x, LEAFAGE.y, isLone) / (count * min(1.0, 1.1 * share))), select(9.0, 1.4, looks.habit > 0u));
+  // Nor is a flower, or a tree in blossom far off would be hung with sheets
+  var larger = select(covers, sqrt(covers), isBloom) * kept * stays * mix(0.75, 1.25, s.x + 0.5);
   // A bush is of a few clumps, with none behind them to fill in for the leaves that are left out
-  let filled = 1.0 + 0.5 * smoothstep(20.0, 45.0, away) * f32(any(BUSH_STEMS == vec2u(twig >> 24u)));
-  let normal = normalize(around * 0.9 + ball * 0.7 + s * 1.5 + vec3f(0.0, 0.35 + looks.level, 0.0));
+  let filled = 1.0 + 0.5 * smoothstep(20.0, 45.0, away) * f32(any(BUSH_STEMS == vec2u(twig.x >> 24u)));
+  var normal = normalize(around * 0.9 + ball * 0.7 + s * 1.5 + vec3f(0.0, 0.35 + looks.level, 0.0));
   var way = ball * 0.3;
-  if (twig >> 24u != 0u) {
+  let hasTwig = twig.x >> 24u != 0u;
+  // What of the light gets down to it, for those that stand close together
+  var among = 1.0;
+  if (looks.habit > 0u) {
+    // One after another round it, by a little more than a third of a turn, and all the way up or out
+    let compass = f32(place) * 2.4 + f32(instance & 63u) + 0.8 * r.x;
+    let toward = vec3f(cos(compass), 0.0, sin(compass));
+    let up = vec3f(0.0, 1.0, 0.0);
+    let t = fract(f32(leaf) * 0.618 + 0.25 * r.x);
+    switch looks.habit {
+      case STEM_HABIT: {
+        // The largest are low down, and those near the top stand up round the buds
+        let high = select(mix(0.12, 1.0, t), 1.0, isTop);
+        foot = select(middle - up * (1.0 - high) * size * 1.2, alongTwig(middle, twig, high), hasTwig);
+        way = select(toward + up * mix(0.1, 1.6, high * high * high) + s * 0.6, up + around * 0.3 + s * 0.4, isTop);
+        normal = normalize(up * 0.9 - toward * 0.35 * high + s * 1.1);
+        larger *= select(mix(1.0, 0.5, high), 1.0, isTop);
+        among = mix(0.6, 1.0, high);
+      }
+      case ROSETTE_HABIT: {
+        // All of them from the foot, the outer ones leaning out
+        let lean = looks.level * mix(0.2, 1.0, t) * select(1.0, 0.4, isBloom);
+        foot = middle + (toward * 0.06 * sqrt(t) - up * 0.5) * size;
+        way = up + toward * lean + s * 0.2;
+        normal = normalize(up * lean - toward + s * 0.7);
+        among = mix(0.5, 1.0, f32(index & 1u));
+      }
+      default: {
+        // Level ones, side by side
+        foot = middle + (toward * sqrt(r.z) * 0.85 + up * s.y * 0.35) * size;
+        way = vec3f(cos(r.y * TAU), s.z * 0.3, sin(r.y * TAU));
+        normal = normalize(up + s * mix(1.3, 0.35, looks.level));
+      }
+    }
+  } else if (hasTwig) {
     // On a shoot of the twig: one at its tip, and then to one side and the other of it on the way back
     let shoot = shootOf(middle, size, around, twig, instance, leaf % SHOOTS, kind);
     let rank = leaf / SHOOTS;
@@ -323,44 +302,52 @@ fn leafVertex(
     let hand = select(-1.0, 1.0, (rank & 1u) == 0u);
     way = 1.5 * run + (hand * normalize(cross(run, normal)) * select(1.2, 0.0, rank == 0u) + s * 0.8);
   }
-  // The flowers of a herb are small next to its leaves
-  let bunch = select(1.0, select(0.8, 0.5, kind > 26u), isBloom);
-  let long = looks.long * grownOf(kind) * bunch * size * larger * filled * 1.75 * clearOfClump(middle, twig) * smoothstep(0.4, 0.7, clearOfView(foot));
+  let long = looks.long * grownOf(kind) * select(1.0, looks.span, isBloom) * size * larger * filled * 1.75 * clearOfClump(middle, twig.x) * smoothstep(0.4, 0.7, clearOfView(foot));
   if (long <= 0.0) { return hidden(); }
 
+  // A bunch of flowers is round, and there is as much of it from the side
+  if (isBloom) { normal = normalize(normal + 1.3 * normalize(whoLooks() - foot)); }
   // Catkins hang whatever the leaves do
-  let droop = select(looks.droop, 2.4, isBloom && looks.bunch == TASSEL);
-  let axis = normalize(cross(normal, vec3f(s.y, s.z, s.x)) + vec3f(0.0, -droop, 0.0) + way);
+  let droop = select(looks.droop, looks.hang, isBloom);
+  let axis = normalize(select(cross(normal, vec3f(s.y, s.z, s.x)), vec3f(0.0), looks.habit > 0u) + vec3f(0.0, -droop, 0.0) + way);
   let side = normalize(cross(axis, normal));
+  // and one that lies level is held up by the middle
+  if (isLevel && !isBloom) { foot -= axis * long * 0.5; }
   // A square that a sprig is cut out of. Far off its shadow is only a blot, about as large.
   let square = vec2f(f32(index & 1u), f32((index >> 1u) & 1u) - 0.5);
   let corner = select(square, leafCorner(index & 3u), VIEW > 1u || DAB);
   let wind = windAt(foot) * (0.12 + 0.25 * state.y) * min(1.0, size);
   let stroke = strokeOf();
   let p = foot + axis * corner.x * long * stroke.x + side * corner.y * long * stroke.y
-    + normal * (abs(corner.y) - 0.3) * long * 0.12 + wind * (0.5 + 0.5 * corner.x);
+    + normal * (abs(corner.y) - 0.3) * long * select(0.12, -0.12, isLevel) + wind * (0.5 + 0.5 * corner.x);
 
   var out: PlantOut;
   out.world = p;
   out.clip = project(p);
   out.previous = frame.previousViewProjection * vec4f(p, 1.0);
   // Lit as the whole crown is, with some of its own turn, so that it reads as masses of light and shade
-  out.normal = vec4f(normalize(around * 1.0 + ball * 0.45 + normal * 0.55), mix(0.25, 1.0, open) * mix(0.72, 1.0, r.z));
+  out.normal = vec4f(normalize(around * 1.0 + ball * 0.45 + normal * 0.55), mix(0.25, 1.0, open) * mix(0.72, 1.0, r.z) * among);
   let own = hash1(tree * 131u + 7u);
-  var color = freshOf(mix(looks.one, looks.two, saturate(0.15 + 0.7 * own + (s.y) * 0.6 + 0.25 * (state.y - 0.5))));
-  color *= mix(0.80, 1.22, s.z + 0.5) * mix(0.9, 1.1, hash1(tree * 131u + 8u));
-  if (isBloom) { color = looks.petal * mix(0.86, 1.10, s.z + 0.5); }
-  out.color = vec4f(color, thinOf(kind));
+  let shade = mix(0.80, 1.22, s.z + 0.5) * mix(0.9, 1.1, hash1(tree * 131u + 8u));
+  let color = freshOf(mix(looks.one, looks.two, saturate(0.15 + 0.7 * own + (s.y) * 0.6 + 0.25 * (state.y - 0.5)))) * shade;
+  let flower = mix(0.86, 1.10, s.z + 0.5);
+  out.color = vec4f(select(color, looks.petal * flower, isBloom), looks.thin);
+  out.other = select(freshOf(looks.under) * shade, looks.eye * flower, isBloom);
   out.id = leafyId(kind, own);
   out.sprig = vec2f(square.x, square.y * 0.9);
-  out.leaf = vec2f(select(looks.wide, looks.bunch, isBloom), seed);
+  out.leaf = vec2f(sprigOf(kind, seed, looks, isBloom), seed);
   return out;
 }
 
-/** How much more or less of a clump is in flower than most. A herb has all of its flowers at the top. */
-fn bloomAt(kind: u32, high: f32, leaf: u32) -> f32 {
-  if (kind < 27u || kind == 29u) { return 1.0; }
-  return select(0.25, 2.2, leaf % 3u == 0u) * mix(0.6, 1.4, high);
+/**
+ * Which of the sprigs drawn beforehand it is, counted from one, and less than nothing if it is turned over, for
+ * twice as many. Its shadow needs only to know how wide its leaves are.
+ */
+fn sprigOf(kind: u32, seed: f32, looks: Foliage, isBloom: bool) -> f32 {
+  if (VIEW > 0u) { return looks.wide; }
+  let number = u32(seed * 4096.0);
+  let layer = select(kind * SPRIGS + number % SPRIGS, looks.bunch, isBloom);
+  return f32(layer + 1u) * select(1.0, -1.0, (number / SPRIGS) % 2u == 1u);
 }
 
 /** The dark inside of a crown: a round heap of large dabs, close under its leaves. See crowns.ts. */
@@ -422,7 +409,8 @@ fn massVertex(
   out.color = vec4f(pow(color, vec3f(1.15)) * mix(0.6, 1.05, s.x + 0.5), 0.5);
   out.id = leafyId(kind, own);
   out.sprig = vec2f(square.x, square.y * 0.9);
-  out.leaf = vec2f(looks.wide, s.y + 0.5);
+  out.leaf = vec2f(sprigOf(kind, s.y + 0.5, looks, false), s.y + 0.5);
+  out.other = out.color.rgb * 1.15;
   return out;
 }
 
@@ -564,16 +552,11 @@ fn leafShadeFragment(in: PlantOut) {
   if (out_ > 1.5 * sqrt(max(p.x * (1.0 - p.x), 0.0)) * (1.35 - 2.4 * gap) + 0.06) { discard; }
 }
 
-/** One of the sprigs drawn beforehand, by how wide its leaves are or their shape and a number of its own. */
-fn pressed(p: vec2f, leaf: vec2f) -> Sprig {
-  let number = u32(leaf.y * 4096.0);
-  let cut = select(min(u32(leaf.x * f32(WIDTHS)), WIDTHS - 1u), WIDTHS - 1u + u32(leaf.x + 0.5), leaf.x >= 1.0);
-  let layer = cut * SPRIGS + number % SPRIGS;
-  // Turned over as often as not, for twice as many
-  let hand = select(1.0, -1.0, (number / SPRIGS) % 2u == 1u);
-  let found = textureSample(sprigs, smoothly, vec2f(p.x, p.y * hand / 0.9 + 0.5), layer);
-  return Sprig(found.r, found.g, found.b);
+/** The colors on a sprig, from what a pixel of it is. See sprig.wgsl. */
+fn colorOf(own: vec3f, other: vec3f, what: f32) -> vec3f {
+  return mix(mix(STALK, own, saturate(what * 2.0)), other, saturate(what * 2.0 - 1.0));
 }
+const STALK = vec3f(0.115, 0.150, 0.045);
 
 /** Which samples of a pixel are painted, by how much of it is covered. */
 fn coverMask(cover: f32) -> u32 {
@@ -583,16 +566,16 @@ fn coverMask(cover: f32) -> u32 {
 
 @fragment
 fn leafFragment(in: PlantOut) -> LeafOut {
-  let sprig = pressed(in.sprig, in.leaf);
+  let sprig = textureSample(sprigs, smoothly, vec2f(in.sprig.x, in.sprig.y * sign(in.leaf.x) / 0.9 + 0.5), u32(abs(in.leaf.x) - 0.5));
   var out: LeafOut;
-  out.mask = coverMask(sprig.cover);
+  out.mask = coverMask(sprig.r);
   if (out.mask == 0u) { discard; }
   var it: Lit;
-  it.color = in.color.rgb * mix(0.80, 1.20, sprig.pick) * (1.0 + 0.18 * sprig.rib);
+  it.color = colorOf(in.color.rgb, in.other, sprig.a) * mix(0.76, 1.24, sprig.g) * (1.0 + 0.24 * sprig.b);
   it.n = normalize(in.normal.xyz);
   it.open = in.normal.w;
   it.thin = in.color.a;
-  it.wander = sprig.pick;
+  it.wander = sprig.g;
   it.sun = sunOnLeaf(in.world);
   out.color = vec4f(haze(lightUp(in.world, it), in.world), 0.0);
   out.surface = vec4f(it.n.xz, in.id, 1.0 / in.clip.w);
@@ -619,9 +602,9 @@ fn dabFragment(in: PlantOut) -> SceneOut {
   return out;
 }
 
-/** Which way an end of a limb is cut, from twelve bits. In step with packWay in plants.ts. */
-fn cutOf(bits: u32, square: vec3f) -> vec3f {
-  if ((bits & 0xfffu) == 0u) { return square; }
+/** Which way a limb goes at one of its ends, from twelve bits. In step with packWay in boughs.ts. */
+fn wayOf(bits: u32, straight: vec3f) -> vec3f {
+  if ((bits & 0xfffu) == 0u) { return straight; }
   let o = (vec2f(f32(bits & 63u), f32((bits >> 6u) & 63u)) - 1.0) / 31.0 - 1.0;
   var way = vec3f(o.x, 1.0 - abs(o.x) - abs(o.y), o.y);
   if (way.y < 0.0) { way = vec3f((1.0 - abs(o.y)) * select(1.0, -1.0, o.x < 0.0), way.y, (1.0 - abs(o.x)) * select(1.0, -1.0, o.y < 0.0)); }
@@ -662,39 +645,57 @@ fn barkOf(kind: u32) -> vec3f {
   }
 }
 
-/** The twig that a clump of leaves is on, and then the shoots at the end of it: strips that face the eye. */
+/**
+ * The twig that a clump of leaves is on, and then the shoots at the end of it: strips that face the eye. After
+ * those there is the twig again in half as many pieces, for further off.
+ */
 @vertex
 fn twigVertex(
   @location(0) packed: vec4u,
   @location(1) facing: u32,
   @location(2) more: u32,
-  @location(3) twig: u32,
+  @location(3) twig: vec2u,
   @builtin(vertex_index) index: u32,
   @builtin(instance_index) instance: u32
 ) -> PlantOut {
   let part = index >> 2u;
+  let isShoot = part >= TWIG_PIECES && part < TWIG_PIECES + SHOOTS;
   let middle = vec3f(AREA.x + f32(packed.x) / 64.0, f32(packed.y) / 256.0 - BELOW, AREA.y + f32(packed.z) / 64.0);
-  let girth = f32(twig >> 24u) / 4000.0;
-  let sight = select(TWIG_SIGHT * select(SHOOT_SIGHT, 1.0, part == 0u), STEM_SIGHT, part == 0u && girth > STEM);
+  let girth = f32(twig.x >> 24u) / 4000.0;
+  let sight = select(TWIG_SIGHT * select(1.0, SHOOT_SIGHT, isShoot), STEM_SIGHT, !isShoot && girth > STEM);
   let away = leavesFrom(middle, (packed.w & LONE) != 0u);
   let stays = 1.0 - smoothstep(0.55 * sight, sight, away);
-  if (stays <= 0.0 || twig >> 24u == 0u) { return hidden(); }
   let kind = packed.w & (LONE - 1u);
+  // The leaves of what has a single stem are on that
+  if (stays <= 0.0 || twig.x >> 24u == 0u || (isShoot && foliage(kind).habit == STEM_HABIT)) { return hidden(); }
   let size = f32(packed.w >> 8u) * 0.02;
-  var run = Shoot(middle + twigBack(twig), middle);
-  var ends = vec2f(girth, max(girth * 0.65, 0.003));
-  if (part > 0u) {
-    run = shootOf(middle, size, unpack4x8snorm(facing).xyz, twig, instance, part - 1u, kind);
-    ends = vec2f(max(min(girth * 0.65, 0.0065), 0.003), 0.0015);
-  }
   let end = f32((index >> 1u) & 1u);
   let hand = f32(index & 1u) * 2.0 - 1.0;
-  let at = mix(run.foot, run.tip, end);
+  let tip = f32(twig.y >> 24u) / 4000.0;
+  var at: vec3f;
+  var run: vec3f;
+  var radius: f32;
+  if (isShoot) {
+    let shoot = shootOf(middle, size, unpack4x8snorm(facing).xyz, twig, instance, part - TWIG_PIECES, kind);
+    at = mix(shoot.foot, shoot.tip, end);
+    run = shoot.tip - shoot.foot;
+    // The first goes on from the twig itself
+    let foot = select(max(min(girth * 0.65, 0.0065), 0.003), max(tip, 0.0015), part == TWIG_PIECES);
+    radius = mix(foot, 0.0012, end);
+  } else {
+    let isFar = part >= TWIG_PIECES;
+    let t = select((f32(part) + end) / f32(TWIG_PIECES), (f32(part - TWIG_PIECES - SHOOTS) + end) * 2.0 / f32(TWIG_PIECES), isFar);
+    at = alongTwig(middle, twig, t);
+    let bend = twigBend(middle, twig);
+    run = mix(bend - middle - twigBack(twig.x), middle - bend, t);
+    // It swells a little where it leaves the wood
+    radius = mix(girth, tip, t) * (1.0 + 0.5 * pow(1.0 - t, 4.0));
+  }
   let toEye = normalize(frame.camera.xyz - at);
-  let side = normalize(cross(run.tip - run.foot + vec3f(0.0, 1e-4, 0.0), toEye) + vec3f(1e-5));
-  // A little thicker than it is, further off, where its leaves would seem to hang in the air
-  let finest = min(away, 26.0) * select(0.00035, 0.0006, part == 0u);
-  let radius = max(mix(ends.x, ends.y, end), finest) * stays * clearOfClump(middle, twig);
+  let side = normalize(cross(run + vec3f(0.0, 1e-4, 0.0), toEye) + vec3f(1e-5));
+  // Never so much thinner than a pixel that it is drawn in pieces, for its leaves would seem to hang in the air
+  let finest = min(pixelAt(at) * select(0.42, 0.25, isShoot), 0.012);
+  radius = max(radius, finest) * stays * clearOfClump(middle, twig.x);
   // It moves as the leaves on it do
   let p = at + side * hand * radius + windAt(at) * (0.12 + 0.25 * unpack4x8unorm(more).y) * 0.5 * min(1.0, size);
   var out: PlantOut;
@@ -708,6 +709,7 @@ fn twigVertex(
   return out;
 }
 
+/** A length of a trunk or a bough. It bends from the way it goes at one end to the way it goes at the other. See boughs.ts. */
 @vertex
 fn limbVertex(
   @location(0) foot: vec4u,
@@ -717,13 +719,24 @@ fn limbVertex(
 ) -> PlantOut {
   let a = vec3f(AREA.x + f32(foot.x) / 64.0, f32(foot.y) / 256.0 - BELOW, AREA.y + f32(foot.z) / 64.0);
   let b = vec3f(AREA.x + f32(tip.x) / 64.0, f32(tip.y) / 256.0 - BELOW, AREA.y + f32(tip.z) / 64.0);
-  let kind = more & 255u;
-  let end = f32(index / LIMB_SIDES);
+  let kind = more & (SWELLING - 1u);
+  let swells = (more & SWELLING) != 0u;
+  // More of the rings are where it swells
+  let ring = f32(index / LIMB_SIDES) / f32(LIMB_PIECES);
+  let end = select(ring, ring * sqrt(ring), swells);
   let angle = f32(index % LIMB_SIDES) / f32(LIMB_SIDES) * TAU;
-  let run = normalize(b - a + vec3f(0.0, 1e-4, 0.0));
-  let side = normalize(cross(run, select(vec3f(0.0, 0.0, 1.0), vec3f(0.0, 1.0, 0.0), abs(run.y) < 0.9)));
-  let out_ = side * cos(angle) + cross(run, side) * sin(angle);
-  let at = mix(a, b, end);
+  let gap = b - a;
+  let long = length(gap);
+  let run = normalize(gap + vec3f(0.0, 1e-4, 0.0));
+  let from_ = wayOf(more >> 8u, run) * long;
+  let into = wayOf(more >> 20u, run) * long;
+  let rest = 1.0 - end;
+  let at = a + gap * end * end * (3.0 - 2.0 * end) + from_ * end * rest * rest - into * end * end * rest;
+  let way = normalize(gap * 6.0 * end * rest + from_ * rest * (1.0 - 3.0 * end) + into * end * (3.0 * end - 2.0) + run * 1e-4);
+  // Round it, with no twist from one ring to the next
+  let across = normalize(cross(run, select(vec3f(0.0, 0.0, 1.0), vec3f(0.0, 1.0, 0.0), abs(run.y) < 0.9)));
+  let side = normalize(across - way * dot(across, way));
+  let out_ = side * cos(angle) + cross(way, side) * sin(angle);
   // A twig tapers away to nothing as it becomes too thin to see
   let finest = finestLimb(awayFrom(a));
   let girth = f32(foot.w & ((1u << GIRTH_BITS) - 1u)) / 8192.0;
@@ -735,12 +748,10 @@ fn limbVertex(
   let clear = mix(ends.x, ends.y, end) * mix(1.0, clearOfLimb(a, b), min(ends.x, ends.y));
   // What is left is a pixel wide at the least, or it would be drawn in pieces
   let thinnest = select(0.0, 0.55 * pixelAt(at), VIEW == 0u && frame.detail.y < 1e6);
-  let radius = max(mix(girth, f32(tip.w) / 8192.0, end), thinnest) * stays * clear;
+  let taper = select(end, 1.0 - rest * rest * rest, swells);
+  let radius = max(mix(girth, f32(tip.w) / 8192.0, taper), thinnest) * stays * clear;
   let knot = 1.0 + 0.16 * (noise(at.xz * 1.9 + at.y * 1.3 + out_.xz * 0.7) - 0.5);
-  // Each end is cut slantwise where another limb goes on from it, so that the two meet
-  let cut = cutOf(select(more >> 8u, more >> 20u, index >= LIMB_SIDES), run);
-  let slant = run * dot(out_, cut) / max(dot(run, cut), 0.4);
-  let p = at + (out_ - slant) * radius * knot + windAt(at) * 0.02;
+  let p = at + out_ * radius * knot + windAt(at) * 0.02;
   var out: PlantOut;
   out.world = p;
   out.clip = project(p);
@@ -959,7 +970,7 @@ fn swathVertex(@location(0) tile: vec2i, @builtin(vertex_index) index: u32) -> P
 
 @fragment
 fn swathFragment(in: PlantOut) -> LeafOut {
-  let tuft = textureSample(sprigs, smoothly, in.sprig, CUTS * SPRIGS + u32(in.leaf.x));
+  let tuft = textureSample(sprigs, smoothly, in.sprig, FIRST_TUFT + u32(in.leaf.x));
   var out: LeafOut;
   out.mask = coverMask(tuft.r);
   if (out.mask == 0u) { discard; }

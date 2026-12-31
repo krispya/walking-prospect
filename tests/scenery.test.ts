@@ -15,10 +15,11 @@ import {
   groundLevel,
   isDab,
   leafDabs,
-  limbSides,
+  limbShape,
   massDabs,
 } from '../src/frontends/webgpu/detail.ts';
 import { indexGround } from '../src/frontends/webgpu/meshes/ground.ts';
+import { LIMB_SHAPES } from '../src/frontends/webgpu/meshes/plants.ts';
 import { buildStructures, sortByBlock } from '../src/frontends/webgpu/meshes/structures.ts';
 import { createPool } from '../src/frontends/webgpu/pool.ts';
 import { countThicker } from '../src/frontends/webgpu/scenery.ts';
@@ -33,11 +34,16 @@ await test('less is drawn the further off it is, and all of it without a limit',
   assert.ok(falls((away) => leafDabs(14, away)));
   assert.ok(falls(massDabs));
   assert.ok(falls((away) => clumpShare(away, 40)));
-  assert.ok(falls((away) => limbSides(away, 40)));
+  const cornersAt = (away: number, sparse: number) => {
+    const { sides, pieces } = LIMB_SHAPES[limbShape(away, sparse)]!;
+    return sides * pieces;
+  };
+  assert.ok(falls((away) => cornersAt(away, 40)));
+  assert.ok(falls((away) => cornersAt(away, Infinity)));
   assert.ok(falls((away) => -groundLevel(away, 40)));
   for (const away of near) {
     assert.equal(clumpShare(away, Infinity), 1);
-    assert.equal(limbSides(away, Infinity), 7);
+    assert.equal(LIMB_SHAPES[limbShape(away, Infinity)]!.sides, 7);
     assert.equal(groundLevel(away, Infinity), 0);
     assert.equal(isDab(away, Infinity), false);
   }

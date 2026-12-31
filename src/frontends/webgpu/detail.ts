@@ -71,9 +71,11 @@ export const STEM = 0.0058;
 /** Shoots to a clump of leaves. See shootOf in plants.wgsl. */
 export const SHOOTS = 5;
 
-/** Sides to a limb. */
-export const limbSides = (away: number, sparse: number) =>
-  away > 2 * sparse ? 3 : away > 0.6 * sparse ? 4 : 7;
+/** Which of LIMB_SHAPES a limb is drawn with. From further off nobody sees that it is not quite round, or bends in pieces. */
+export function limbShape(away: number, sparse: number) {
+  if (sparse === Infinity) return away > 45 ? 2 : away > 16 ? 1 : 0;
+  return away > 2 * sparse ? 4 : away > 0.6 * sparse ? 3 : 0;
+}
 
 /** The squares of ground are a metre wide, then two, four and eight, by this power of two. */
 export const groundLevel = (away: number, sparse: number) =>

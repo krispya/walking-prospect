@@ -80,6 +80,8 @@ FENCES = [
     # The shore, from past the beach to the bridge
     [(-51.4, 9.0), (-52.2, 4.6), (-51.6, 0.4), (-49.4, -4.6), (-45.8, -9.4), (-42.2, -13.3), (-37.9, -16.6), (-33.9, -18.4), (-29.3, -20.0), (-24.4, -21.9), (-19.0, -23.9), (-13.9, -26.3), (-8.9, -29.0),
      (-3.7, -32.4), (0.7, -35.7), (5.0, -39.1), (8.6, -41.9), (10.6, -43.5)],
+    # Round the wedge between the two paths
+    [(-46.6, -18.4), (-50.9, -14.5), (-54.9, -11.4), (-58.6, -10.2), (-61.9, -11.2), (-65.4, -13.3), (-68.7, -20.4), (-70.4, -28)],
     # and the woods across from it, with a way in to the Fallkill Trail
     [(-46.6, -18.4), (-42.4, -21.9), (-37.0, -24.5), (-31.6, -26.2), (-26.4, -28.1), (-21.6, -30.0), (-17.2, -32.0), (-12.8, -34.4), (-7.8, -37.6), (-3.8, -40.6), (-1.4, -42.6)],
     [(3.4, -45.2), (6.0, -47.3), (8.4, -49.2)],
@@ -144,11 +146,13 @@ def falls():
 # The Long Meadow, which is mown, and the bays of lawn that run up to the path from it
 MEADOW = Polygon([(-300, -290), (-300, 128), (-215, 112), (-150, 78), (-104, 28), (-90, 14.2), (-80, 10.4), (-73, 7.2), (-68.4, 4.4), (-65.4, 1.6), (-64.6, -1), (-65.8, -5), (-69.2, -9.6), (-73, -15.2), (-75.6, -22),
                   (-76.3, -40), (-76, -60), (-84, -90), (-108, -130), (-150, -175), (-185, -290)])
-# and between the two paths that go south of the junction, where it is worn and grows long
+# and between the two paths that go south of the junction, which is fenced in and nobody mows
 WEDGE = Polygon([(-58.6, -9.4), (-54.8, -10.6), (-50.6, -13.8), (-46.8, -17.6), (-44.6, -21.4), (-47.6, -26.6), (-54, -31), (-62, -33.6), (-71.2, -34.4), (-71.4, -28), (-69.6, -20.2), (-66.2, -12.8), (-62.2, -10.4)])
 # The lawns to the north, on either side of the path that goes off to the west. They are mown too, but trodden thin under the trees
 LAWNS = [Polygon([(-50.6, 79.2), (-54.3, 91), (-58.8, 102.4), (-64.6, 112), (-72.2, 120.6), (-82.6, 130.8), (-95, 140.4), (-108, 153), (-88, 180), (-40, 210), (40, 210), (26, 161.2), (10.6, 152.4), (-0.6, 146.8), (-8.4, 140), (-18.2, 129.8), (-27.6, 118.8), (-34.6, 109.8), (-36.8, 106.0), (-40.8, 95.9), (-44.4, 87.6), (-47.6, 79.9)]),
          Polygon([(-57.4, 82.6), (-62.6, 96), (-68.4, 107.6), (-76, 116.6), (-86.4, 127.2), (-96, 122), (-118, 108), (-150, 92), (-150, 79.4), (-104, 29.4), (-108, 60), (-92, 84), (-70, 92)])]
+# Where the edges of the walk are let grow, in meters along it: from the end of the beach until the woods close over it
+WEEDY = (97, 154)
 # The bank under the elms, which has more bare earth than grass
 UNDER_ELMS = Polygon([(-104, 29), (-90, 18), (-80, 14.4), (-70, 13.2), (-62, 15.1), (-57.6, 18.1), (-54.6, 21.4), (-53.5, 26), (-53.3, 50), (-54.2, 66), (-55.2, 73), (-57.4, 82.6), (-70, 92), (-92, 84), (-108, 60)])
 # The worn strip on the inside of each bend, where feet and wheels cut the corner

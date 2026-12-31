@@ -204,11 +204,19 @@ def colonize(foot, crown, name, H, step, finest, rng, over, known=None, thick=No
         for _ in range(5):
             mine = (toward @ np.array(seeds).T).argmax(1)
             seeds = [unit(toward[mine == k].mean(0)) if (mine == k).any() else s for k, s in enumerate(seeds)]
-        for s in seeds:
+        # No more than two ways lead on from one place. The lowest leaves first, and the rest go up a little further together
+        seeds, at = sorted(seeds, key=lambda s: s[2]), tip
+        for n, s in enumerate(seeds):
             go = unit(s + [0, 0, 0.9 if habit == PARTED else 0.6])
-            nodes.append(top + go * step)
-            above.append(tip)
+            nodes.append(nodes[at] + go * step)
+            above.append(at)
             way.append(go)
+            if habit == PARTED and n < len(seeds) - 2:
+                go = unit(unit(np.mean(seeds[n + 1 :], 0)) * 0.6 + way[at] * 0.6 + [0, 0, 0.5])
+                nodes.append(nodes[at] + go * max(0.7 * step, 0.045 * H))
+                above.append(at)
+                way.append(go)
+                at = len(nodes) - 1
     children = dict(zip(*(v.tolist() for v in np.unique(above[1:], return_counts=True)))) if len(above) > 1 else {}
     left = np.ones(len(pull), bool)
     for _ in range(220):
@@ -227,7 +235,7 @@ def colonize(foot, crown, name, H, step, finest, rng, over, known=None, thick=No
         np.add.at(sums, at[far], toward)
         grew = 0
         for k in np.unique(at[far]):
-            if children.get(k, 0) > 2 or np.linalg.norm(sums[k]) < 1e-3:
+            if children.get(k, 0) > (2 if habit == SHRUB else 1) or np.linalg.norm(sums[k]) < 1e-3:
                 continue
             is_side = children.get(k, 0) > 0
             go = unit(way[k] * stiff * (0.35 if is_side else 1) + unit(sums[k]) + [0, 0, rise] + rng.normal(0, 0.10, 3))
@@ -366,6 +374,13 @@ GAITS = dict(redOak=(0.12, 0.8), pinOak=(0.05, 0.6), whiteOak=(0.13, 1.0), tulip
              hornbeam=(0.12, 0.6), hawthorn=(0.12, 0.9), dogwood=(0.11, 0.6), crabapple=(0.12, 0.9))
 
 
+# Those whose boughs leave the trunk level or hang from it, and how much of the way of a bough the rest leave it by
+LEVEL = ("pinOak", *SPIRES)
+AHEAD = 0.42
+# How much the outer half of a bough keeps to the line from its foot to its end, by the cosine
+STRAIGHTENS = 0.82
+
+
 def rising(line, need, slope=0.3):
     """How far up each place along a bough goes when some of it has to go up as far as `need` to be clear of the path.
 
@@ -468,6 +483,15 @@ def _grows_on(runs, places, which, where):
     return wood, on
 
 
+def _shortened(line, girth, steps, far):
+    """A bough up to so far along. It thins to its end over a length of some size, not over a sliver past the last joint."""
+    last = int(np.searchsorted(steps, far))
+    end, thin = np.array([np.interp(far, steps, axis) for axis in line.T]), 0.5 * np.interp(far, steps, girth)
+    while last > 1 and far - steps[last - 1] < 0.35:
+        last -= 1
+    return np.vstack([line[:last], end]), np.r_[girth[:last], thin]
+
+
 def _confine_tree(limbs, tree, own):
     runs, foot = _boughs(limbs), tree["foot"]
     steps, along, places, which = _sampled(runs)
@@ -491,9 +515,7 @@ def _confine_tree(limbs, tree, own):
         if far < 0.3:
             continue
         if far < s[-1]:
-            last = int(np.searchsorted(s, far))
-            end = np.array([np.interp(far, s, axis) for axis in line.T])
-            line, girth = np.vstack([line[:last], end]), np.r_[girth[:last], 0.6 * np.interp(far, s, girth)]
+            line, girth = _shortened(line, girth, s, far)
         kept += [(line[i], line[i + 1], girth[i], girth[i + 1]) for i in range(len(line) - 1)]
     # Leaves hold on to one another over a step or so, and to the wood that is left
     is_left = np.concatenate([a <= ends[n] for n, a in enumerate(along)])
@@ -532,15 +554,24 @@ def _trim_tree(limbs, near, own, reach, held):
         carried[on[n][0]] += carried[n]
     for n in range(1, len(runs)):
         stick[n] |= n in on and stick[on[n][0]]
+    # What is no longer than a hand or two, with nothing on it, is a thorn, and what points back along the wood it
+    # is on is a barb. The leaves there have twigs of their own
+    bears = {bough for bough, _ in on.values()}
+    for n in range(1, len(runs)):
+        if n in bears or n not in on or runs[n][1][0] > 0.05 or _stays(places[n], held):
+            continue
+        long, (bough, at) = min(needed[n], steps[n][-1]), on[n]
+        k = int(np.clip(np.searchsorted(steps[bough], at, side="right"), 1, len(steps[bough]) - 1))
+        ahead = unit(places[n][min(4, len(places[n]) - 1)] - places[n][0]) @ unit(runs[bough][0][k] - runs[bough][0][k - 1])
+        if long < 0.75 or long < 2 and ahead < 0.15:
+            needed[n] = -1
     kept = limbs[: len(runs[0][0]) - 1]
     for n in range(1, len(runs)):
         (line, girth), s, far = runs[n], steps[n], needed[n]
         if far < 0 or stick[n]:
             continue
         if far < s[-1] - 0.4:
-            last = int(np.searchsorted(s, far))
-            end = np.array([np.interp(far, s, axis) for axis in line.T])
-            line, girth = np.vstack([line[:last], end]), np.r_[girth[:last], 0.6 * np.interp(far, s, girth)]
+            line, girth = _shortened(line, girth, s, far)
         kept += [(line[i], line[i + 1], girth[i], girth[i + 1]) for i in range(len(line) - 1)]
     # Leaves hold on to one another over a step or so, and to the wood that is left
     gone = stick[hangs]
@@ -597,7 +628,7 @@ def _bend_tree(limbs, tree, over):
     rng = np.random.default_rng([int(abs(v) * 100) for v in limbs[0][0]])
     piece = 0.5 if tree["away"] < 45 else 0.8
     held = cKDTree(tree["traced"]) if "traced" in tree else None
-    before, after, lengths = [], [], []
+    before, after, lengths, taken = [], [], [], {}
     for n, (line, girth) in enumerate(_boughs(limbs)):
         steps = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
         L = steps[-1]
@@ -630,6 +661,24 @@ def _bend_tree(limbs, tree, over):
             pace = np.linalg.norm(run[1] - run[0])
             low = 0.62 * (len(run) - 1) if on == 0 else 0
             to = max(at - down / max(pace, 1e-6), min(at, low))
+            place = lambda k: np.array([np.interp(k, np.arange(len(moved)), axis) for axis in moved.T])
+            if tree["name"] not in LEVEL:
+                # Leaves that are behind where it would start are for a bough from further back
+                for back in np.arange(0, 2.8, 0.2) / max(pace, 1e-6):
+                    if to - back < min(at, low):
+                        break
+                    goes = unit(place(to - back + 0.5) - place(to - back - 0.5))
+                    if unit(was[-1] - place(to - back)) @ goes > AHEAD:
+                        to -= back
+                        break
+            # No two leave from one place. This one goes to the nearest that is free, further out if it can
+            room = min(0.4, 0.14 + 2.5 * float(girth[0])) / max(pace, 1e-6)
+            others = np.array(taken.get(on, []))
+            for shift in (0, 1, -1, 2, -2, 3, -3, 4):
+                if not len(others) or np.abs(others - to - shift * room).min() > 0.95 * room and min(at, low) <= to + shift * room <= len(run) - 1:
+                    to += shift * room
+                    break
+            taken.setdefault(on, []).append(to)
             foot = np.array([np.interp(to, np.arange(len(moved)), axis) for axis in moved.T])
             now += (foot - was[0]) * ((1 - t) ** 1.6)[:, None]
             # It may arch already
@@ -648,6 +697,19 @@ def _bend_tree(limbs, tree, over):
                 break
             u = (np.arange(a, b + 1) - a) / (b - a)
             now[a : b + 1, 2] += (1 if rng.random() < 0.65 else -0.7) * 1.2 * arch * np.linalg.norm(now[b] - now[a]) * np.sin(np.pi * u) ** 2
+        for _ in range(14):
+            # None of it doubles back, however far its foot went
+            whole = unit(now[-1] - now[0])
+            if (unit(np.diff(now, axis=0)) @ whole).min() > (0.62 if L < 2.5 else 0.5):
+                break
+            now[1:-1] = now[1:-1] * 0.75 + (now[0] + (now[-1] - now[0]) * t[:, None])[1:-1] * 0.25
+        for _ in range(8):
+            # Nor does the outer half droop or rise so far from the line of it that it looks like a hook from the end
+            whole = unit(now[-1] - now[0])
+            if (unit(np.diff(now, axis=0)) @ whole)[len(now) // 2 :].min() > STRAIGHTENS:
+                break
+            much = 0.3 * np.clip((t - 0.1) / 0.4, 0, 1)[1:-1, None]
+            now[1:-1] = now[1:-1] * (1 - much) + (now[0] + (now[-1] - now[0]) * t[:, None])[1:-1] * much
         for _ in range(12):
             # and none of that makes an elbow
             sharp = 1 + np.flatnonzero((unit(now[1:-1] - now[:-2]) * unit(now[2:] - now[1:-1])).sum(1) < 0.93)

@@ -7,7 +7,7 @@ import { SPECIES } from '../../flora/species.ts';
  */
 
 /** Numbers in a record of LEAF_LAYOUT, two bytes to a number, for a clump of leaves and for a mass alike. */
-export const LEAF_WORDS = 10;
+export const LEAF_WORDS = 12;
 /** Steps to a metre along the ground and up, as they are packed. See packed() in grid.py. */
 const GROUND_STEPS = 64;
 const HEIGHT_STEPS = 256;
@@ -18,11 +18,7 @@ const FEWEST = 3;
 /** and they go with those in the next cube, if the middles of the two are no further apart than this. */
 const REACH = 2.2;
 /** What comes up out of the ground every spring has nothing dark within it either. */
-const HERBS = new Set(
-  (['mustard', 'fern', 'ivy', 'geranium', 'bluebell', 'mugwort', 'flag', 'spatterdock'] as const).map(
-    (name) => SPECIES.indexOf(name)
-  )
-);
+const HERBS = new Set([...SPECIES.keys()].filter((kind) => kind >= SPECIES.indexOf('mustard')));
 /** From a cube to those beside it, as they are numbered below. */
 const BESIDE = [-1, 0, 1]
   .flatMap((i) => [-1, 0, 1].flatMap((k) => [-1, 0, 1].map((j) => ((i * 1024 + k) * 64 + j) * 256)))

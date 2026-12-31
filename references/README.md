@@ -20,11 +20,12 @@ The lidar is from the topobathymetric survey of 2017 by NOAA and the City of New
 
 ## Kept out of git
 
-| Folder               | What it is                                                                               | Whose                                                                    |
-| -------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `private/walk`       | The stretch marked on the tree map, a film of the whole walk and stills from it          | Google Street View of 2013, shown in TreeKeeper                          |
-| `private/treekeeper` | Every tree round the pool as it was exported, before it was put in `census.json`         | [Prospect Park Alliance](https://prospectparkny.treekeepersoftware.com/) |
-| `private/water`      | How the falls of the park run, and what is wet round them. Its pictures are listed below | See below                                                                |
+| Folder               | What it is                                                                                      | Whose                                                                                                                                                               |
+| -------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `private/walk`       | The stretch marked on the tree map, a film of the whole walk and stills from it                 | Google Street View of 2013, shown in TreeKeeper                                                                                                                     |
+| `private/treekeeper` | Every tree round the pool as it was exported, before it was put in `census.json`                | [Prospect Park Alliance](https://prospectparkny.treekeepersoftware.com/)                                                                                            |
+| `private/water`      | How the falls of the park run, and what is wet round them. Its pictures are listed below        | See below                                                                                                                                                           |
+| `private/plants`     | 184 photographs of 48 kinds of plant, taken in and round New York in the first two weeks of May | Those who took them, under open licenses, by way of [iNaturalist](https://www.inaturalist.org). `list.json` there names each of them, with the page and the license |
 
 ## How the water looks
 
@@ -50,10 +51,37 @@ It is the first week of May. In Brooklyn the leaves are then about half grown an
 
 - **Red, pin and white oaks** are in tassel, with small leaves the color of olives. The tassels come down in the rain and lie along the paths.
 - **Elms and maples** have set seed already. It lies about under them with the brown oak leaves of last fall, which never quite go from the floor of these woods.
-- **Crabapples, hawthorns, dogwoods, viburnums** and the garlic mustard are white with flowers.
-- **Tulip trees, sweetgums and sycamores** are behind, and the sky shows through them.
+- **Crabapples, hawthorns, dogwoods, viburnums** and the garlic mustard are in flower.
+- **Tulip trees** are among the first, and the brightest. Ash, locust and sycamore are hardly begun, and the sky shows through them.
 - **The ferns** have unrolled, and the water lilies are coming up at the edge of the pool.
 - **The bark** is nearly black where the rain runs down it, and green on the north side.
+
+## How each plant looks
+
+Every kind has leaves, and most have flowers or seed, of a shape of their own in `src/frontends/webgpu/cuts.ts`. Their colors and the way they stand are in `foliage.ts` beside it. This is what to know them by.
+
+| Plant                                | What the photographs show                                                                                                        |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| Red, pin and swamp white oak         | Points a third of the way in, nearly to the rib, or blunt. All three hang with yellow tassels                                    |
+| Tulip tree, sweetgum                 | A leaf that looks cut off at the end, and a star of five points                                                                  |
+| Red and Norway maple                 | Three points and red keys, and five broad ones with yellow flowers                                                               |
+| Elm, hackberry, beech, birch, linden | Rough and in rows with bunches of pale seed, lopsided, silky and pleated, small and three-cornered with catkins, and a heart     |
+| Sycamore, cottonwood, willow         | Late and gray with down beside last year's balls, a triangle with strings of green beads, and narrow leaves with wool            |
+| Ash, locust                          | Leaflets in pairs, pointed on the one and round on the other, both only just open                                                |
+| Black cherry, crabapple              | A white spike, and pink flowers in bunches along the twig                                                                        |
+| Hawthorn, dogwood, blackhaw, jetbead | White bunches, four large white leaves round each head, flat domes, and one flower of four petals on each twig                   |
+| White pine, holly                    | Long needles in soft bundles with pale new shoots, and dark leaves with spines                                                   |
+| Garlic mustard                       | A stem with toothed three-cornered leaves up to the knee, and small white flowers of four petals at the top                      |
+| Wild geranium, bluebells, violets    | Leaves cut in five with flat pink flowers over them, blue bells that hang from the end of a stem, and hearts close to the ground |
+| Mayapple, star-of-Bethlehem          | Umbrellas on stalks, and grassy leaves with white stars                                                                          |
+| Mugwort, goldenrod                   | Both only leaves this early: cut deep and gray on the one, and narrow and all the way up the stem on the other                   |
+| Ostrich fern, ivy                    | A vase of fronds, and last year's dark leaves with pale ones just out                                                            |
+| Bittersweet, porcelain berry         | Round leaves, and cut ones that are pink when they open, heaped over the fences                                                  |
+| Blue flag, spatterdock               | Blades that stand in the shallows with a few flowers, and pads with yellow globes                                                |
+
+- **Where they grow is from the film** as far as it shows. The wedge between the two paths is fenced, with vines over the rail and weeds as high as it. Both edges of the path are rough there. Further into the woods the fences are clean. The spatterdock begins just beyond the cables at the beach.
+- **There was no photograph of goldenrod.** It is drawn as it is known to look before it flowers.
+- **A few more were looked at and left out**, trout lilies and Virginia creeper among them.
 
 ## How the trees were placed
 

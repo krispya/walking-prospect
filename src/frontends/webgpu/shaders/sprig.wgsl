@@ -1,41 +1,341 @@
-// Leaves on a stem, cut out of a square.
+// What a sprig looks like: a few leaves or flowers on a stem. Each kind of plant has its own. See cuts.ts.
+//
+// Of every pixel it tells how much of it there is leaf in, how light that is, and how near a rib. The fourth is
+// what it is: a stalk at nothing, a leaf or a petal in the middle, and at one the other side of a leaf, or the
+// eye of a flower.
 
-struct Sprig {
-  // How much of the pixel there is leaf in, which leaf, and how near its rib
-  cover: f32,
-  pick: f32,
-  rib: f32,
+struct Sheet {
+  // How the parts are set, how many there are, how long each is, and how far they stand out
+  placed: f32,
+  many: f32,
+  long: f32,
+  spread: f32,
+  // How long its stalk is, next to that, and if it is a flower the petals of it, how pointed they are, and its eye
+  stalk: f32,
+  petals: f32,
+  point: f32,
+  eye: f32,
+  // Where its edge is among the others, and the teeth on that
+  first: f32,
+  spots: f32,
+  teeth: f32,
+  deep: f32,
+  uneven: f32,
+  veins: f32,
+  leaflets: f32,
+  turned: f32,
+  // A number of its own, whether the teeth have teeth, and how wide a leaf is next to its length
+  seed: f32,
+  twice: f32,
+  wide: f32,
+  spare: f32,
+  // Where all its ribs start, if they do, and the angle between them
+  heart: f32,
+  apart: f32,
+  spares: vec2f,
 };
 
-/** The needles of a pine: short shoots to either side of a bough, each a fuzzy taper, and palest at their tips. */
-fn sprayAt(p: vec2f, seed: f32, pixel: f32) -> Sprig {
-  const SHOOTS = 17;
-  var cover = 1.0 - smoothstep(0.0, max(pixel, 0.004), abs(p.y) - 0.014 * (1.0 - p.x));
-  var pick = 0.25;
-  for (var i = 0; i < SHOOTS; i++) {
+@group(0) @binding(1) var<storage, read> sheets: array<Sheet>;
+// Places along the edges, and in the third how far round the edge each is
+@group(0) @binding(2) var<storage, read> edges: array<vec4f>;
+
+// In step with SETS in sprigs.ts
+const TURNS = 0u;
+const PAIRS = 1u;
+const WHORL = 2u;
+const FAN = 3u;
+const BUNCH = 4u;
+const SPIKE = 5u;
+const HANGING = 6u;
+const NEEDLES = 7u;
+const FRONDS = 8u;
+const TASSEL = 9u;
+const TUFT = 10u;
+
+/** How much of a pixel is within a line from one place to another, so thick at either end. */
+fn lineAt(p: vec2f, a: vec2f, b: vec2f, thick: vec2f, pixel: f32) -> f32 {
+  let run = b - a;
+  let t = saturate(dot(p - a, run) / max(dot(run, run), 1e-6));
+  return smoothstep(-0.5, 0.5, (mix(thick.x, thick.y, t) - distance(p, a + run * t)) / max(pixel, 0.003));
+}
+
+/** How far inside the edge of a leaf a point is, next to how long the leaf is, and how far round the edge it is from its foot. */
+fn edgeOf(q: vec2f, it: Sheet) -> vec2f {
+  let p = vec2f(q.x, abs(q.y));
+  var least = 1e6;
+  var round = 0.0;
+  var isIn = false;
+  let first = u32(it.first);
+  for (var i = first + 1u; i < first + u32(it.spots); i++) {
+    let a = edges[i - 1u];
+    let b = edges[i];
+    let run = b.xy - a.xy;
+    let t = saturate(dot(p - a.xy, run) / max(dot(run, run), 1e-9));
+    let gap = distance(p, a.xy + run * t);
+    if (gap < least) {
+      least = gap;
+      round = mix(a.z, b.z, t);
+    }
+    // Whether a line straight out from it goes over the edge here. It is inside if that happens an odd number of times
+    if ((a.x > p.x) != (b.x > p.x) && a.y + (p.x - a.x) / run.x * run.y > p.y) { isIn = !isIn; }
+  }
+  return vec2f(select(-least, least, isIn), round);
+}
+
+/** The same with its teeth. They lean toward the tip. */
+fn toothed(q: vec2f, it: Sheet) -> f32 {
+  let edge = edgeOf(q, it);
+  if (it.teeth == 0.0) { return edge.x; }
+  let along = edge.y * it.teeth;
+  var teeth = fract(along) - 0.5;
+  if (it.twice > 0.0) { teeth = 0.72 * teeth + 0.42 * (fract(along * 3.0) - 0.5); }
+  return edge.x + it.deep * teeth * smoothstep(0.02, 0.12, edge.y);
+}
+
+/** A leaf made of leaflets, two and two and one at the end. */
+fn leafletsAt(q: vec2f, it: Sheet) -> f32 {
+  let pairs = (it.leaflets - 1.0) * 0.5;
+  let long = 1.45 / (pairs + 1.4);
+  let p = vec2f(q.x, abs(q.y));
+  var inside = select(-1.0, 0.009 - p.y, p.x > 0.0 && p.x < 0.9);
+  for (var i = 0.0; i <= pairs; i += 1.0) {
+    let isLast = i == pairs;
+    let foot = vec2f(select(mix(0.24, 0.80, i / max(pairs - 1.0, 1.0)), 1.0 - long * 0.9, isLast), 0.0);
+    let angle = select(mix(1.15, 0.80, i / pairs), 0.0, isLast);
+    let way = vec2f(cos(angle), sin(angle));
+    let o = (p - foot) / (long * select(mix(0.85, 1.0, sin(i / pairs * 3.0)), 0.9, isLast));
+    inside = max(inside, edgeOf(vec2f(dot(o, way), dot(o, vec2f(-way.y, way.x))), it).x * long);
+  }
+  return inside;
+}
+
+/** How near a point of a leaf is to one of its veins, from nothing to one. */
+fn veinAt(q: vec2f, it: Sheet, fine: f32) -> f32 {
+  let up = abs(q.y);
+  let wide = max(0.010, fine);
+  let rib = 1.0 - smoothstep(wide, wide * 2.4, up);
+  if (it.apart > 0.0) {
+    // They all start from the stalk, each to a point of the leaf
+    let o = vec2f(q.x - it.heart, up);
+    let angle = atan2(o.y, o.x) / it.apart;
+    let off = abs(angle - round(angle)) * it.apart * length(o);
+    return max(rib, (1.0 - smoothstep(wide * 0.8, wide * 2.0, off)) * step(angle, 3.4));
+  }
+  if (it.veins == 0.0) { return rib; }
+  let row = (q.x - up * 0.75) * it.veins;
+  return max(rib, 0.62 * (1.0 - smoothstep(wide * 0.6, wide * 1.8, abs(row - round(row)) / it.veins)));
+}
+
+struct Part {
+  // Where its stalk starts, where it does, the way it goes from there, and how long it is
+  root: vec2f,
+  foot: vec2f,
+  way: vec2f,
+  long: f32,
+};
+
+/** Where the stem of a sprig ends, for the last leaf on it to end where the square does. */
+fn stemOf(it: Sheet) -> f32 {
+  switch u32(it.placed) {
+    case TURNS, PAIRS: { return clamp(0.97 - 0.74 * it.long * (1.0 + it.stalk), 0.25, 0.75); }
+    case WHORL: { return clamp(0.97 - it.long * (1.0 + it.stalk), 0.25, 0.6); }
+    case BUNCH: { return 0.30; }
+    case SPIKE: { return 0.95; }
+    default: { return 0.0; }
+  }
+}
+
+/** One of the leaves or flowers of a sprig, with two numbers of its own. */
+fn partOf(i: i32, it: Sheet, own: f32, next: f32) -> Part {
+  let many = i32(it.many);
+  let hand = f32(i & 1) * 2.0 - 1.0;
+  let isLast = i == many - 1;
+  let stem = stemOf(it);
+  var t = f32(i) / max(it.many - 1.0, 1.0);
+  var root = vec2f(0.012, 0.0);
+  var angle = 0.0;
+  var long = it.long * (1.0 + (next - 0.5) * 0.5);
+  var stalk = it.stalk;
+  switch u32(it.placed) {
+    case TURNS: {
+      root.x = mix(0.05, stem, t);
+      angle = select(hand * it.spread * (1.0 - 0.35 * t), 0.0, isLast) + (own - 0.5) * 0.95;
+      long *= 1.0 - 0.28 * t;
+    }
+    case PAIRS: {
+      t = f32(i / 2) / max(f32((many - 1) / 2), 1.0);
+      root.x = mix(0.08, stem, t);
+      angle = select(hand * it.spread * (1.0 - 0.3 * t), 0.0, isLast) + (own - 0.5) * 0.75;
+      long *= 1.0 - 0.28 * t;
+    }
+    case WHORL: {
+      // Most of them close together at the end
+      root.x = stem * mix(0.35, 1.0, sqrt(t));
+      angle = select(hand * it.spread * mix(1.25, 0.55, t), 0.0, isLast) + (own - 0.5) * 0.4;
+      long *= mix(0.72, 1.0, t);
+    }
+    case FAN: {
+      if (many > 1) {
+        angle = ((f32(i) + 0.5) / it.many * 2.0 - 1.0) * it.spread + (own - 0.5) * it.spread * 0.7;
+        long *= 1.0 - 0.2 * next;
+      } else { long = it.long; }
+    }
+    case BUNCH: {
+      let turn = f32(i) * 2.4 + own;
+      let toward = vec2f(cos(turn), sin(turn));
+      root = vec2f(stem, 0.0);
+      let middle = vec2f(0.56, 0.0) + toward * it.spread * sqrt((f32(i) + select(0.4, 0.75, many < 4)) / it.many) * vec2f(1.0, 0.95);
+      return Part(root, middle - toward * long * 0.5, toward, long);
+    }
+    case SPIKE: {
+      t = (f32(i) + 0.6 * own) / it.many;
+      root.x = mix(0.10, stem, t);
+      // To one side of it, to the other, and toward whoever looks
+      angle = f32(i % 3 - 1) * it.spread * mix(1.0, 0.6, t) + (own - 0.5) * 0.9;
+      // The last of them are still in bud
+      long *= mix(1.0, 0.45, t * t);
+      stalk = select(0.25, -0.5, i % 3 == 1);
+    }
+    default: {
+      // Hanging: from near the foot, side by side
+      let lane = (f32(i) + 0.5) / it.many * 2.0 - 1.0;
+      root = vec2f(0.02 + 0.22 * own * (1.0 - abs(lane)), lane * it.spread * 0.12);
+      angle = lane * it.spread + (own - 0.5) * 0.4;
+      stalk *= mix(0.55, 1.1, next);
+    }
+  }
+  if (u32(it.placed) < FAN) {
+    // No further out than the square goes
+    let most = max(0.10, 0.46 - 0.35 * it.wide * long) / (long * (1.0 + 0.6 * stalk));
+    angle = clamp(angle, -asin(min(most, 1.0)), asin(min(most, 1.0)));
+  }
+  let way = vec2f(cos(angle), sin(angle));
+  return Part(root, root + way * stalk * long, way, long);
+}
+
+/** Leaves along a stem, or flowers in a bunch, or whatever else is made of parts that are alike. */
+fn partsAt(p: vec2f, it: Sheet, pixel: f32) -> vec4f {
+  let placed = u32(it.placed);
+  let many = i32(it.many);
+  let salt = u32(it.seed) * 8191u;
+  let stem = stemOf(it);
+  var out = vec4f(0.0, 0.5, 0.0, 0.5);
+  if (stem > 0.0) { out.x = lineAt(p, vec2f(0.0), vec2f(stem, 0.0), vec2f(0.011, 0.006), pixel); }
+  // All the stalks are behind the leaves
+  if (it.stalk > 0.0 || placed == BUNCH) {
+    for (var i = 0; i < many; i++) {
+      let part = partOf(i, it, hash1(salt + u32(i) * 77u), hash1(salt + u32(i) * 57u + 9u));
+      let foot = select(part.foot, part.foot + part.way * part.long * 0.5, placed == BUNCH);
+      let start = select(part.root, vec2f(0.0), placed == HANGING);
+      out.x = max(out.x, lineAt(p, start, foot, vec2f(0.0065, 0.0045), pixel));
+    }
+  }
+  if (out.x > 0.4) { out.w = 0.0; }
+  for (var i = 0; i < many; i++) {
+    let own = hash1(salt + u32(i) * 77u);
+    let next = hash1(salt + u32(i) * 57u + 9u);
+    let part = partOf(i, it, own, next);
+    var inside: f32;
+    var tone = 0.5 + 0.7 * (own - 0.5);
+    var rib = 0.0;
+    var other = 0.5;
+    if (it.petals > 0.0) {
+      // Each faces its own way, so few of them are quite round
+      let o = (p - part.foot - part.way * part.long * 0.5) / (part.long * 0.5);
+      if (dot(o, o) > 2.6) { continue; }
+      let lean = next * TAU;
+      let toward = vec2f(cos(lean), sin(lean));
+      let q = vec2f(dot(o, toward), dot(o, vec2f(-toward.y, toward.x)) * mix(1.0, 1.4, fract(own * 7.0)));
+      let far = length(q);
+      let petal = abs(cos((atan2(q.y, q.x) + own * TAU) * it.petals * 0.5));
+      let pointed = max(it.point, 0.0);
+      let bite = 1.0 - 0.20 * smoothstep(0.93, 1.0, petal) * max(-it.point, 0.0);
+      let reach = mix(mix(0.44, 0.26, pointed), 1.0, pow(petal, mix(0.55, 1.7, pointed))) * bite;
+      inside = (reach - far) * part.long * 0.5;
+      tone = 0.62 + 0.4 * (own - 0.5) - 0.30 * (1.0 - smoothstep(0.0, 0.45, petal)) * smoothstep(0.1, 0.4, far);
+      if (far < it.eye) { other = 1.0; }
+    } else {
+      let o = (p - part.foot) / part.long;
+      var q = vec2f(dot(o, part.way), dot(o, vec2f(-part.way.y, part.way.x)));
+      if (q.x < -0.06 || q.x > 1.06 || abs(q.y) > 0.72) { continue; }
+      // One half of it is broader at the foot
+      if (q.y > 0.0) { q.y *= 1.0 - 0.6 * it.uneven * saturate(1.0 - q.x); }
+      if (it.leaflets > 0.0) { inside = leafletsAt(q, it) * part.long; }
+      else { inside = toothed(q, it) * part.long; }
+      // It is folded a little along its rib, and one half has more of the light
+      tone += 0.10 * sign(q.y);
+      if (it.eye > 0.0) {
+        let eye = vec2f(select(0.12, 0.5, it.wide > 0.8), 0.0);
+        if (length((q - eye) * vec2f(1.0, 1.6)) < it.eye * 0.6) { other = 1.0; }
+      } else if (it.leaflets == 0.0 && it.teeth < 40.0) { rib = veinAt(q, it, pixel / part.long * 0.6); }
+      if (fract(next * 13.0) < it.turned) { other = 1.0; }
+    }
+    let here = smoothstep(-0.5, 0.5, inside / max(pixel, 0.002));
+    if (here > 0.4) {
+      // Dark just inside its edge, for it to stand out from the one under it
+      let rim = 1.0 - smoothstep(0.0, 0.016, inside);
+      out = vec4f(out.x, saturate(tone - 0.22 * rim), rib, other);
+    }
+    out.x = max(out.x, here);
+  }
+  if (many == 1) { return out; }
+
+  // Too far off to tell one from the next, it is a ragged blot
+  let ragged = 0.06 * (hash1(salt + 3u) - 0.5);
+  var blot = 1.0 - smoothstep(0.30, 0.42, length((p - vec2f(0.5, 0.0)) * vec2f(0.85, 1.0 + 0.4 * max(1.0 - it.wide, 0.0))) + ragged);
+  var soon = vec2f(0.07, 0.17);
+  if (placed == BUNCH) {
+    blot = 1.0 - smoothstep(-0.05, 0.05, length(p - vec2f(0.56, 0.0)) - it.spread - 0.25 * it.long);
+    soon = vec2f(0.045, 0.12);
+  } else if (placed == SPIKE || placed == HANGING) {
+    let half = select(it.long * 0.85, 0.30, placed == HANGING) * mix(1.0, 0.6, p.x);
+    blot = 1.0 - smoothstep(-0.04, 0.04, abs(p.y) - half * smoothstep(0.0, 0.15, p.x));
+    soon = vec2f(0.035, 0.1);
+  } else if (placed == FAN) {
+    // Blades from one place, or a few on long stalks
+    blot = 1.0 - smoothstep(-0.05, 0.05, abs(p.y) - (0.05 + 0.75 * it.spread * p.x) * smoothstep(1.05, 0.7, p.x));
+    soon = vec2f(0.03, 0.09);
+  }
+  let far = smoothstep(soon.x, soon.y, pixel);
+  return vec4f(mix(out.x, blot * 0.86, far), out.y, out.z, mix(out.w, 0.5, far));
+}
+
+/** The needles of a white pine: long, soft and fine, in bundles that stand off a bough every way and most of all at the end of it. */
+fn needlesAt(p: vec2f, seed: f32, pixel: f32) -> vec4f {
+  const BUNDLES = 26;
+  // How many of them side by side make up a radian of a bundle
+  const FINE = 9.0;
+  var out = vec4f(lineAt(p, vec2f(0.0), vec2f(0.66, 0.0), vec2f(0.012, 0.007), pixel), 0.15, 0.0, 0.5);
+  for (var i = 0; i < BUNDLES; i++) {
     let own = hash1(u32(seed * 65536.0) + u32(i) * 77u);
-    let t = (f32(i) + 0.6 * own) / f32(SHOOTS);
+    let next = hash1(u32(seed * 65536.0) + u32(i) * 57u + 9u);
+    let t = (f32(i) + own) / f32(BUNDLES);
     let hand = f32(i & 1) * 2.0 - 1.0;
-    let angle = select(hand * mix(0.88, 0.40, t) + (own - 0.5) * 0.45, 0.0, i == SHOOTS - 1);
-    let toward = vec2f(cos(angle), sin(angle));
-    let long = 0.40 * mix(0.55, 1.0, smoothstep(0.0, 0.3, t)) * mix(1.0, 0.45, t) * mix(0.6, 1.2, own);
-    let off = p - vec2f(0.03 + 0.76 * t, 0.0);
-    let q = vec2f(dot(off, toward), dot(off, vec2f(-toward.y, toward.x)) + 0.10 * hand * dot(off, off) / long);
-    if (q.x < 0.0 || q.x > long) { continue; }
-    let s = q.x / long;
-    // Tufts of needles stand off it all the way along
-    let tufts = 0.45 + 0.75 * abs(fract(s * 7.0 - abs(q.y) * 22.0 + own) * 2.0 - 1.0);
-    let half = 0.036 * sqrt(max(1.0 - s, 0.0)) * smoothstep(0.0, 0.1, s) * tufts;
-    let here = 1.0 - smoothstep(-0.5, 0.5, (abs(q.y) - half) / max(pixel, 0.003));
-    if (here > 0.4) { pick = 0.15 + 0.6 * s + 0.35 * (own - 0.5); }
-    cover = max(cover, here);
+    let turn = hand * mix(1.0, 0.45, t) * mix(0.25, 1.15, next);
+    let off = p - vec2f(mix(0.02, 0.66, t), 0.0);
+    let far = length(off);
+    let long = 0.36 * mix(0.75, 1.1, own);
+    if (far > long) { continue; }
+    let angle = atan2(off.y, off.x) - turn;
+    const WIDE = 0.36;
+    if (abs(angle) > WIDE) { continue; }
+    let row = angle * FINE + 0.5;
+    let needle = hash1(u32(i) * 131u + u32(floor(row) + 40.0) * 17u + u32(seed * 4096.0));
+    if (far > long * mix(0.70, 1.0, needle)) { continue; }
+    let inside = 0.0048 - abs(fract(row) - 0.5) / FINE * far;
+    var here = smoothstep(-0.5, 0.5, inside / max(pixel, 0.0035));
+    // From further off the needles of a bundle are one, that comes to a point
+    let bundle = (WIDE * 0.8 * (1.0 - far / long) + 0.05 - abs(angle)) * far;
+    here = mix(here, smoothstep(-0.5, 0.5, bundle / pixel), smoothstep(0.006, 0.014, pixel));
+    if (here > 0.4) { out = vec4f(out.x, 0.15 + 0.5 * far / long + 0.4 * (own - 0.5), 0.0, select(0.5, 1.0, next > 0.85)); }
+    out.x = max(out.x, here);
   }
   let blot = 1.0 - smoothstep(0.02, 0.10, abs(p.y) - 0.34 * sqrt(max(p.x * (1.0 - p.x), 0.0)) * (1.3 - 0.8 * p.x));
-  return Sprig(mix(cover, blot * 0.86, smoothstep(0.05, 0.14, pixel)), pick, 0.0);
+  return vec4f(mix(out.x, blot * 0.86, smoothstep(0.05, 0.14, pixel)), out.yzw);
 }
 
 /** A tassel of threads that part toward their ends, for the catkins of an oak. */
-fn tasselAt(p: vec2f, seed: f32, pixel: f32) -> Sprig {
+fn tasselAt(p: vec2f, seed: f32, pixel: f32) -> vec4f {
   const THREADS = 19;
   var cover = 0.0;
   var pick = 0.4;
@@ -53,44 +353,12 @@ fn tasselAt(p: vec2f, seed: f32, pixel: f32) -> Sprig {
     if (here > 0.4) { pick = 0.2 + 0.6 * next; }
     cover = max(cover, here);
   }
-  let blot = 1.0 - smoothstep(0.0, 0.09, abs(p.y) - 0.21 * pow(max(p.x, 0.0), 0.6) * sqrt(max(1.0 - p.x, 0.0)) * 1.7);
-  return Sprig(mix(cover, blot * 0.86, smoothstep(0.03, 0.10, pixel)), pick, 0.0);
-}
-
-/** Half as wide as a leaf is, so far along it, both next to how long it is. */
-fn outlineAt(t: f32, wide: f32) -> f32 {
-  return 0.5 * wide * pow(4.0 * t * (1.0 - t), 0.8) * (1.15 - 0.45 * t);
-}
-
-/** How far inside the edge of one leaf a point is, next to how long the leaf is. It goes from nothing to one along x. */
-fn insideLeaf(q: vec2f, wide: f32, own: f32) -> f32 {
-  let up = abs(q.y);
-  if (wide == LOBED) {
-    // Fingers that reach out and forward, with round bays between them
-    let bays = cos((q.x - 0.55 * up) * 27.0 + own * 1.5);
-    return outlineAt(q.x, 0.62) * (0.72 + 0.40 * bays) - up;
-  }
-  if (wide == STAR) {
-    // A stalk, and five points round the end of it
-    let o = q - vec2f(0.42, 0.0);
-    let turn = atan2(o.y, o.x);
-    let points = pow(abs(cos(turn * 1.47)), 0.7);
-    let reach = mix(0.23, mix(0.56, 0.36, smoothstep(0.3, 2.3, abs(turn))), points) * smoothstep(3.14, 2.5, abs(turn));
-    return max(reach - length(o), 0.012 - up - step(0.5, q.x));
-  }
-  if (wide == COMPOUND) {
-    // Leaflets in pairs, and one at the end
-    let row = q.x * 6.0 - up * 4.2;
-    let long = 0.30 * smoothstep(0.05, 0.35, q.x) * (1.15 - 0.45 * q.x);
-    let s = up / long;
-    let leaflet = (0.36 * sqrt(max(s * (1.0 - s), 0.0)) * 2.0 - abs(fract(row) - 0.5)) * 0.11;
-    return max(leaflet, 0.010 - up);
-  }
-  return outlineAt(q.x, wide) - up;
+  let blot = 1.0 - smoothstep(-0.03, 0.05, abs(p.y) - 0.13 * pow(max(p.x, 0.0), 0.6) * sqrt(max(1.0 - p.x, 0.0)) * 1.7);
+  return vec4f(mix(cover, blot * 0.86, smoothstep(0.03, 0.10, pixel)), pick, 0.0, 0.5);
 }
 
 /** One frond of a fern: a rib, and to either side of it leaflets with teeth, shorter and shorter toward the tip. */
-fn frondAt(p: vec2f, seed: f32, pixel: f32) -> Sprig {
+fn frondAt(p: vec2f, seed: f32, pixel: f32) -> vec4f {
   let bow = 0.10 * (seed - 0.5) * p.x * p.x;
   let y = p.y - bow;
   let up = abs(y);
@@ -104,74 +372,7 @@ fn frondAt(p: vec2f, seed: f32, pixel: f32) -> Sprig {
   let leaflet = smoothstep(-0.5, 0.5, inside / max(pixel, 0.003)) * step(s, 1.0) * step(0.06, p.x);
   let stem = 1.0 - smoothstep(0.0, max(pixel, 0.004), up - 0.009 * (1.0 - 0.7 * p.x));
   let blot = 1.0 - smoothstep(-0.02, 0.04, up - long * 0.92);
-  return Sprig(mix(max(leaflet, stem), blot * 0.9, smoothstep(0.02, 0.06, pixel)), mix(0.3, 0.8, own) + 0.2 * s, 1.0 - smoothstep(0.004, 0.014, up));
-}
-
-/** Flowers in a bunch, of five petals each. */
-fn clusterAt(p: vec2f, seed: f32, pixel: f32) -> Sprig {
-  const FLOWERS = 13;
-  var cover = (1.0 - smoothstep(0.0, max(pixel, 0.004), abs(p.y) - 0.008)) * step(p.x, 0.6);
-  var pick = 0.1;
-  var rib = 0.0;
-  for (var i = 0; i < FLOWERS; i++) {
-    let own = hash1(u32(seed * 65536.0) + u32(i) * 77u);
-    let next = hash1(u32(seed * 65536.0) + u32(i) * 57u + 9u);
-    let turn = f32(i) * 2.4 + own;
-    let out_ = 0.33 * sqrt((f32(i) + 0.4) / f32(FLOWERS));
-    let o = p - vec2f(0.54, 0.0) - vec2f(cos(turn) * 1.15, sin(turn)) * out_;
-    let far = length(o);
-    let petals = 0.80 + 0.20 * cos(atan2(o.y, o.x) * 5.0 + own * 6.0);
-    let round = 0.092 * mix(0.75, 1.1, next);
-    let here = smoothstep(-0.5, 0.5, (round * petals - far) / max(pixel, 0.003));
-    if (here > 0.4) {
-      pick = 0.45 + 0.5 * own;
-      rib = 1.0 - smoothstep(0.012, 0.022, far);
-    }
-    cover = max(cover, here);
-  }
-  let blot = 1.0 - smoothstep(0.34, 0.44, length((p - vec2f(0.54, 0.0)) * vec2f(0.87, 1.0)));
-  return Sprig(mix(cover, blot * 0.72, smoothstep(0.04, 0.12, pixel)), pick, rib);
-}
-
-/**
- * Leaves along a stem to either side of it, cut out of a square. The widest and the narrowest are needles,
- * and past a width of one they are shapes. See SHAPES.
- */
-fn sprigAt(p: vec2f, leaf: vec2f, pixel: f32) -> Sprig {
-  let wide = leaf.x;
-  if (wide == FROND) { return frondAt(p, leaf.y, pixel); }
-  if (wide == CLUSTER) { return clusterAt(p, leaf.y, pixel); }
-  if (wide > 0.94 && wide < 1.0) { return sprayAt(p, leaf.y, pixel); }
-  if (wide < 0.06) { return tasselAt(p, leaf.y, pixel); }
-  // Broad leaves are fewer and larger
-  let isBroad = wide > 0.8;
-  let count = select(7, select(4, 5, wide == LOBED), isBroad);
-  let long = select(0.40, 0.56, isBroad);
-  var cover = 1.0 - smoothstep(0.0, max(pixel, 0.004), abs(p.y) - 0.012);
-  cover *= step(p.x, 0.8);
-  var pick = 0.5;
-  var rib = 0.0;
-  for (var i = 0; i < count; i++) {
-    let t = f32(i) / f32(count - 1);
-    let hand = f32(i & 1) * 2.0 - 1.0;
-    let turn = hash1(u32(leaf.y * 65536.0) + u32(i) * 77u) - 0.5;
-    let angle = select(hand * (0.95 - 0.35 * t), 0.0, i == count - 1) + turn * 0.7;
-    let own = long * (1.0 - 0.3 * t) * (1.0 + turn * 0.4);
-    let foot = vec2f(mix(0.06, 0.66, t), 0.0);
-    let toward = vec2f(cos(angle), sin(angle));
-    let q = vec2f(dot(p - foot, toward), dot(p - foot, vec2f(-toward.y, toward.x))) / own;
-    if (q.x < 0.0 || q.x > 1.0) { continue; }
-    let here = smoothstep(-0.5, 0.5, insideLeaf(q, wide, turn) * own / max(pixel, 0.002));
-    if (here > 0.4) {
-      pick = turn + 0.5;
-      rib = 1.0 - smoothstep(0.02, 0.05, abs(q.y));
-    }
-    cover = max(cover, here);
-  }
-  // Too far off to tell one leaf from the next, it is a ragged blot
-  let blot = 1.0 - smoothstep(0.30, 0.42, length((p - vec2f(0.5, 0.0)) * vec2f(0.85, 1.0 + 0.4 * max(1.0 - wide, 0.0))) + 0.06 * (leaf.y - 0.5));
-  cover = mix(cover, blot * 0.86, smoothstep(0.07, 0.17, pixel));
-  return Sprig(cover, pick, rib);
+  return vec4f(mix(max(leaflet, stem), blot * 0.9, smoothstep(0.02, 0.06, pixel)), mix(0.3, 0.8, own) + 0.2 * s, 1.0 - smoothstep(0.004, 0.014, up), 0.5);
 }
 
 /**

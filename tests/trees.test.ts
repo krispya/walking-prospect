@@ -21,6 +21,12 @@ const LOW: readonly Species[] = [
   'mugwort',
   'flag',
   'spatterdock',
+  'bittersweet',
+  'porcelainBerry',
+  'goldenrod',
+  'mayapple',
+  'starOfBethlehem',
+  'violet',
 ];
 
 /** Every length of trunk or bough, in metres from where the game counts, with the radius of either end. */
@@ -79,7 +85,10 @@ const CALLED: Record<string, Species> = {
 await test('every tree by the walk that was counted is there, of its kind and as thick as it was', async () => {
   const { land, wood } = await readWood();
   const trunks = wood.filter(({ name, from, to }) => !LOW.includes(name) && to[1] - from[1] > 0.05);
-  /** Whichever trunk or bough is nearest to a point as high up as a chest, how far from it and how thick. */
+  /**
+   * Whichever trunk or bough is nearest to a point as high up as a chest, how far from it and how thick. By
+   * its bark, for a bough begins inside the trunk that it is on.
+   */
   const nearestTo = (x: number, z: number) => {
     const chest = land.groundHeight(x, z) + 1.3;
     let nearest = { away: Infinity, name: '', radius: 0 };
@@ -88,7 +97,8 @@ await test('every tree by the walk that was counted is there, of its kind and as
       const t = (chest - from[1]) / (to[1] - from[1]);
       const [u, v] = [from[0] + (to[0] - from[0]) * t, from[2] + (to[2] - from[2]) * t];
       const away = Math.hypot(u - x, v - z);
-      if (away < nearest.away) nearest = { away, name, radius: foot + (tip - foot) * t };
+      const radius = foot + (tip - foot) * t;
+      if (away - radius < nearest.away - nearest.radius) nearest = { away, name, radius };
     }
     return nearest;
   };

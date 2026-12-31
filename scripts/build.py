@@ -20,7 +20,7 @@ from scipy import ndimage as nd
 from shapely import STRtree, contains_xy, prepare
 from shapely import points as points_at
 from shapely.geometry import LineString, Point, Polygon
-from shapely.ops import unary_union
+from shapely.ops import substring, unary_union
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE / "land"), str(HERE / "flora")]
@@ -233,13 +233,17 @@ def filled(image, sure=seen, spread=1.2):
 
 tone = filled(((rgb - 0.10) / 0.62).clip(0, 1))
 grown = ((filled(green[..., None], seen, 1.6)[..., 0] - 0.02) / 0.22).clip(0, 1)
-# The meadow is mown and fed, and the wedge between the paths is mown when somebody gets to it. Under the elms it is thin
+# The meadow is mown and fed. Nobody mows the wedge between the paths, or what comes up along the walk and at the foot of
+# the fences. Under the elms it is thin
 lawn = nd.gaussian_filter(drawn([place.MEADOW]).astype(np.float32), 1.2)
 trodden = nd.gaussian_filter(drawn(place.LAWNS).astype(np.float32), 1.2)
 rough = nd.gaussian_filter(drawn([place.WEDGE]).astype(np.float32), 1.2)
 elms = nd.gaussian_filter(drawn([place.UNDER_ELMS]).astype(np.float32), 1.2)
-lush = (lawn * (0.62 + 0.38 * grown) + trodden * (0.42 + 0.5 * grown) + rough * (0.3 + 0.24 * grown) + elms * 0.3 * grown).clip(0, 1)
-sward = (lawn * (0.62 + 0.38 * grown) + trodden * (0.36 + 0.56 * grown) + rough * (0.35 + 0.4 * grown) + elms * (0.12 + 0.5 * grown)).clip(0, 1) * (1 - 0.8 * nd.gaussian_filter(worn.astype(np.float32), 0.8))
+beside = [LineString(line).buffer(0.9, cap_style="flat") for line in place.FENCES]
+weedy = substring(LineString(place.ROUTE), *place.WEEDY).buffer(4.2, cap_style="flat")
+verges = nd.gaussian_filter((0.45 * drawn(beside)).clip(drawn([weedy]) * 0.95), 0.8) * ~in_pool
+lush = (lawn * (0.62 + 0.38 * grown) + trodden * (0.42 + 0.5 * grown) + rough * (0.2 + 0.15 * grown) + elms * 0.3 * grown).clip(0, 1)
+sward = np.maximum(lawn * (0.62 + 0.38 * grown) + trodden * (0.36 + 0.56 * grown) + rough * (0.6 + 0.4 * grown) + elms * (0.12 + 0.5 * grown), verges).clip(0, 1) * (1 - 0.8 * nd.gaussian_filter(worn.astype(np.float32), 0.8))
 (RAW / "cover.bin").write_bytes(np.stack([edge(trail, trails), edge(road, asphalt), edge(slab, slabs), edge(bed_of)], -1).astype(np.uint8).tobytes())
 # These change slowly, so a point for every metre will do
 (RAW / "damp.bin").write_bytes(np.round(np.stack([halved(v[..., None])[..., 0] for v in (lush, shaded, sward)], -1) * 255).clip(0, 255).astype(np.uint8).tobytes())

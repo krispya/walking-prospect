@@ -15,15 +15,18 @@ import {
   SHOOTS,
   twigSight,
 } from '../detail.ts';
+import { CUTS, SPRIGS, writeFoliage } from '../foliage.ts';
 import { kindConstants } from '../meshes/builder.ts';
 import { mossLayers } from '../meshes/creek.ts';
 import { DROPS, RING_SIDE, RING_SIGHT, RING_SQUARE } from '../meshes/rings.ts';
-import { GIRTH_BITS, LIMB_SIDES } from '../meshes/plants.ts';
+import { SWELLING } from '../boughs.ts';
+import { TWIG_BOW, TWIG_PIECES } from '../twigs.ts';
+import { GIRTH_BITS, LIMB_PIECES, LIMB_SIDES } from '../meshes/plants.ts';
 import { LEVELS, SHORE_SIDES } from '../meshes/shore.ts';
 import { WIRE_HIGH } from '../meshes/structures.ts';
 import { BURST_SIDE } from '../pipelines.ts';
 import { FULL, type Quality } from '../quality.ts';
-import { SHAPES, SPRIGS, TUFTS, WIDTHS } from '../sprigs.ts';
+import { TUFTS } from '../sprigs.ts';
 import { BUSH_STEMS } from '../twigs.ts';
 import { findReach } from '../water/bed.ts';
 import beams from './beams.wgsl?raw';
@@ -120,6 +123,10 @@ export function writeShaders(
     `const BLOCK: u32 = ${area.block}u;`,
     `const TWIGS = ${vector([0, ...twigs])};`,
     `const LIMB_SIDES: u32 = ${LIMB_SIDES}u;`,
+    `const LIMB_PIECES: u32 = ${LIMB_PIECES}u;`,
+    `const SWELLING: u32 = ${SWELLING}u;`,
+    `const TWIG_PIECES: u32 = ${TWIG_PIECES}u;`,
+    `const TWIG_BOW: f32 = ${TWIG_BOW};`,
     `const WIRE_HIGH: f32 = ${WIRE_HIGH.toFixed(3)};`,
     `const SHADE_LEAVES: u32 = ${shadeLeaves}u;`,
     `const SHOOTS: u32 = ${SHOOTS}u;`,
@@ -133,28 +140,25 @@ export function writeShaders(
     `const FAR_SHADE_SHARE: f32 = ${FAR_SHADE_SHARE};`,
     `const MASS_DABS: u32 = ${MASS_DABS}u;`,
     `const LEAST_MASS_DABS: u32 = ${LEAST_MASS_DABS}u;`,
+    `const SPRIGS = ${SPRIGS}u;`,
+    // The clumps of grass come after all the leaves and flowers
+    `const FIRST_TUFT = ${CUTS.length}u;`,
+    `const TUFTS = ${TUFTS}u;`,
     `const DAB_WAYS = array<vec3f, MASS_DABS>(${faceAround().map(vector).join(', ')});`,
   ].join('\n');
-  const sprigFacts = [
-    `const WIDTHS = ${WIDTHS}u;`,
-    ...SHAPES.map((name, i) => `const ${name.toUpperCase()}: f32 = ${i + 1}.0;`),
-    `const CUTS = ${WIDTHS + SHAPES.length}u;`,
-    `const SPRIGS = ${SPRIGS}u;`,
-    `const TUFTS = ${TUFTS}u;`,
-  ].join('\n');
+  const foliage = writeFoliage();
   return {
     scene: [
       shared,
       kindConstants,
       scene,
-      sprigFacts,
-      sprig,
       light,
       creek,
       shore,
       land,
       water,
       plants,
+      foliage,
       childParts,
       soil,
       sky,
@@ -171,7 +175,7 @@ export function writeShaders(
     flow: [shared, flow].join('\n'),
     froth: [shared, froth].join('\n'),
     drops: [shared, drops].join('\n'),
-    press: [shared, sprigFacts, sprig, pressPass].join('\n'),
+    press: [shared, sprig, pressPass].join('\n'),
     beams: [shared, beams].join('\n'),
     paint: [
       shared,

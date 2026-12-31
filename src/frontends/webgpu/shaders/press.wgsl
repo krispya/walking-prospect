@@ -6,14 +6,19 @@
 @compute @workgroup_size(8, 8, 4)
 fn press(@builtin(global_invocation_id) id: vec3u) {
   let size = textureDimensions(pressings).x;
-  if (id.x >= size || id.y >= size || id.z >= CUTS * SPRIGS + TUFTS) { return; }
+  if (id.x >= size || id.y >= size || id.z >= arrayLength(&sheets)) { return; }
   let uv = (vec2f(id.xy) + 0.5) / f32(size);
-  if (id.z >= CUTS * SPRIGS) {
-    textureStore(pressings, id.xy, id.z, tuftAt(uv, id.z * 977u, 1.0 / f32(size)));
-    return;
+  let pixel = 1.0 / f32(size);
+  let it = sheets[id.z];
+  let p = vec2f(uv.x, (uv.y - 0.5) * 0.9);
+  let seed = hash1(u32(it.seed) + 5u);
+  var out: vec4f;
+  switch u32(it.placed) {
+    case NEEDLES: { out = needlesAt(p, seed, pixel); }
+    case FRONDS: { out = frondAt(p, seed, pixel); }
+    case TASSEL: { out = tasselAt(p, seed, pixel); }
+    case TUFT: { out = tuftAt(uv, u32(it.seed) * 977u, pixel); }
+    default: { out = partsAt(p, it, pixel); }
   }
-  let cut = id.z / SPRIGS;
-  let wide = select((f32(cut) + 0.5) / f32(WIDTHS), f32(cut + 1u - WIDTHS), cut >= WIDTHS);
-  let sprig = sprigAt(vec2f(uv.x, (uv.y - 0.5) * 0.9), vec2f(wide, hash1(id.z + 5u)), 1.0 / f32(size));
-  textureStore(pressings, id.xy, id.z, vec4f(sprig.cover, sprig.pick, sprig.rib, 1.0));
+  textureStore(pressings, id.xy, id.z, out);
 }
