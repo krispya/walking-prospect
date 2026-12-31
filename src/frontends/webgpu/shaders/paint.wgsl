@@ -44,6 +44,20 @@ fn surfaceAt(uv: vec2f) -> vec4f {
   return textureSampleLevel(surfaces, bilinear, uv, 0.0);
 }
 
+/** How much of the world is in one part in 900 of the height of the picture, a metre from the eye. */
+const PART = 0.0008;
+
+/**
+ * Smooth noise that is on the things in the picture and not on the glass in front of them, so that it stays
+ * where it is when the eye moves. It is about so many parts in 900 of the picture wide, however far off it is.
+ */
+fn mottle(p: vec3f, along: f32, wide: f32) -> f32 {
+  let q = p.xz + p.y * vec2f(0.7, -0.9);
+  let size = log2(max(along, 0.5) * PART * wide);
+  let step = floor(size);
+  return mix(noise(q * exp2(-step)), noise(q * exp2(-step - 1.0)), smoothstep(0.0, 1.0, size - step));
+}
+
 // Watercolor darkens where more of it lies: light passes through the pigment twice.
 fn pigment(c: vec3f, density: f32) -> vec3f {
   return max(c - (c - c * c) * (density - 1.0), vec3f(0.0));
@@ -116,7 +130,7 @@ fn findEdges(uv: vec2f, reach: vec2f) -> Edges {
 @fragment
 fn paintFragment(in: PaintOut) -> @location(0) vec4f {
   let size = frame.viewport.xy;
-  // Line widths and the grain of the paper follow the height of the picture, not its pixels
+  // Line widths follow the height of the picture, not its pixels
   let scale = size.y / 900.0;
   let texel = 1.0 / size;
   let px = in.uv * size / scale;
@@ -126,20 +140,6 @@ fn paintFragment(in: PaintOut) -> @location(0) vec4f {
   let isDry = settled >= 1.0;
   let isByChild = all(in.uv > in.child.xy) && all(in.uv < in.child.zw);
   let isDrawn = frame.painting.x > 0.0 && settled * (1.0 - PENCIL_LEFT) < 1.0;
-
-  var filled = in.uv;
-  var grain = 0.5;
-  var paper = PAPER;
-  var blooms = 0.5;
-  if (!isDry || isDrawn || isByChild) {
-    grain = noise(px * 0.55) * 0.5 + noise(px * 1.3 + 20.0) * 0.5;
-  }
-  if (!isDry) {
-    let loose = vec2f(noise(px / 70.0 + 11.0), noise(px / 70.0 + 83.0)) - 0.5;
-    filled += loose * 7.0 * scale * texel * (1.0 - settled);
-    blooms = noise(px / 130.0) * 0.6 + noise(px / 37.0 + 5.0) * 0.4;
-    paper = PAPER * (1.0 - 0.035 * (grain - 0.5)) * (1.0 - 0.02 * blooms);
-  }
 
   // Where this is in the world, for the paint to spread over
   let dir = lookThrough(in.uv);
@@ -174,27 +174,28 @@ fn paintFragment(in: PaintOut) -> @location(0) vec4f {
   }
   let childHere = childCover(surface.z);
 
-  // Color. It pools at the edge of a wash as that spreads, and settles into the paper.
-  var picture = paper;
+  // Color. It pools at the edge of a wash as that spreads, and lies thicker in some places than in others.
+  // The paper itself is plain: any grain of its own would hang before the world like a dirty window.
+  var picture = PAPER;
   if (washed > 0.0 && childHere < 1.0) {
     // The further off, the broader the brush
     let broad = mix(1.35, mix(0.55, 1.25, smoothstep(6.0, 60.0, along)), settled);
-    let flat = dabs(filled, broad * scale * texel);
+    let flat = dabs(in.uv, broad * scale * texel);
     picture = flat;
     if (!isDry) {
       let rim = smoothstep(0.0, 0.03, soak) * (1.0 - smoothstep(0.03, 0.16, soak));
-      let density = 1.0 + 0.9 * (blooms - 0.5) + 0.7 * (grain - 0.5) + 0.9 * rim;
+      let blooms = 0.5 * mottle(p, along, 130.0) + 0.3 * mottle(p, along, 37.0) + 0.2 * mottle(p, along, 11.0);
+      let density = 1.0 + 1.3 * (blooms - 0.5) + 0.9 * rim;
       let strength = washed * mix(0.45, 0.97, smoothstep(0.0, 0.45, soak));
-      let watered = paper * mix(vec3f(1.0), pigment(flat, density), strength);
+      let watered = PAPER * mix(vec3f(1.0), pigment(flat, density), strength);
       picture = mix(watered, flat, settled);
     }
   }
 
   // Pencil, pressed harder in some places than others and fainter far away
-  var pressure = 0.0;
-  if (edges.world > 0.0 || isByChild) {
-    pressure = 0.45 + 0.55 * noise(px / 19.0 + 30.0);
-    let tooth = smoothstep(0.18, 0.55, grain + 0.35 * pressure);
+  if (edges.world > 0.0) {
+    let pressure = 0.45 + 0.55 * mottle(p, along, 19.0);
+    let tooth = smoothstep(0.18, 0.55, mottle(p, along, 3.0) + 0.35 * pressure);
     let faint = mix(1.0, 0.42, smoothstep(12.0, 90.0, along)) * mix(1.0, 0.45, washed) * (1.0 - (1.0 - PENCIL_LEFT) * settled);
     picture *= mix(vec3f(1.0), PENCIL + 0.12, edges.world * sketched * pressure * tooth * faint * 0.86);
   }
@@ -231,7 +232,8 @@ fn paintFragment(in: PaintOut) -> @location(0) vec4f {
 
     let wetLine = rain * (1.0 - outlined) * mix(0.75, 1.0, nearness);
     picture *= mix(vec3f(1.0), WET * 1.15, wetLine);
-    // The pen goes on before the paint, which all but hides it
+    // The pen goes on before the paint, which all but hides it. The child stays where they are on the screen.
+    let pressure = 0.45 + 0.55 * noise(px / 19.0 + 30.0);
     let penLine = saturate(edges.outline * 0.92 + edges.folds * 0.66) * outlined * (0.62 + 0.38 * pressure);
     let pen = mix(vec3f(1.0), PENCIL + 0.05, penLine * 0.88);
     if (isWet) {
