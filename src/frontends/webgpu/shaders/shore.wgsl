@@ -82,8 +82,8 @@ fn shoreFragment(in: ShoreOut) -> SceneOut {
     id = 2.12;
   } else {
     let wet = 1.0 - smoothstep(0.012, 0.115, in.material.y);
-    let quartz = mix(srgb(0.30, 0.29, 0.285), srgb(0.85, 0.765, 0.64), seed);
-    let slate = mix(srgb(0.215, 0.23, 0.25), srgb(0.65, 0.64, 0.59), seed);
+    let quartz = mix(srgb(0.25, 0.24, 0.23), srgb(0.55, 0.52, 0.47), seed);
+    let slate = mix(srgb(0.20, 0.205, 0.21), srgb(0.47, 0.465, 0.445), seed);
     color = mix(quartz, slate, smoothstep(0.46, 0.69, in.material.w));
     color *= (0.82 + 0.35 * grit) * (1.0 - 0.41 * wet);
     gloss = wet * 0.095;

@@ -1,7 +1,4 @@
-import { mulberry32 } from 'math/random';
-import type { Planting } from '../../../flora/load.ts';
 import { LEAF_WORDS } from '../crowns.ts';
-import { spreadOrder } from '../detail.ts';
 import type { IndexRange } from './ground.ts';
 
 /**
@@ -40,115 +37,14 @@ export const TILE_LAYOUT: GPUVertexBufferLayout = {
   attributes: [{ shaderLocation: 0, offset: 0, format: 'sint16x2' }],
 };
 
-/** The head of the palm and which way the frond goes, then how it leaves, how long, a number and how dead. */
-export const FROND_LAYOUT: GPUVertexBufferLayout = {
-  arrayStride: 32,
-  stepMode: 'instance',
-  attributes: [
-    { shaderLocation: 0, offset: 0, format: 'float32x4' },
-    { shaderLocation: 1, offset: 16, format: 'float32x4' },
-  ],
-};
-
-/** Leaflets on either side of a frond. */
-export const PINNAE = 34;
 /** Sides of a limb, in step with limbVertex. */
 export const LIMB_SIDES = 7;
 
-/** Fronds of a palm. */
-export const FRONDS = 84;
-
-/** How long the fronds of a date palm are that go this far out, in metres. */
-const frondLength = (reach: number) => reach * 1.12;
-/** How far under its highest leaf they all come from. */
-export const headDrop = (reach: number) => 0.82 * frondLength(reach);
-
-/** How far a frond has come over by its tip. In step with frondVertex. */
-const ARCH = 0.6;
-
-/** The heads of the date palms, and then of the fan palms. */
-export function growFronds({ palms, fanPalms }: Planting) {
-  const state = mulberry32.create(9);
-  const roll = () => mulberry32.sample(state);
-  const fronds = new Float32Array((palms.length + fanPalms.length) * FRONDS * 8);
-  let at = 0;
-  for (const [x, y, z, height, reach, depth] of palms) {
-    const turn = roll() * Math.PI * 2;
-    const length = frondLength(reach);
-    const drop = headDrop(reach);
-    // The lowest that are alive hang to where the head ends. What is under that is a skirt of dead ones.
-    const lowest = ARCH - Math.asin(Math.min(0.93, Math.max(0.1, (depth - drop) / length)));
-    const skirt = Math.min(1.5, Math.max(0, depth - drop - 0.93 * length));
-    const living = Math.round(FRONDS * (1 - 0.2 * skirt));
-    for (let i = 0; i < FRONDS; i++) {
-      // Each one grows a golden angle on from the last, and leans out as newer ones push up
-      const isDead = i >= living;
-      const age = Math.min(1, i / (living - 1));
-      const under = isDead ? (i - living + 1) / (FRONDS - living) : 0;
-      const rise = isDead ? -0.75 - 0.3 * under : 1.45 - (1.45 - lowest) * age ** 0.92;
-      fronds.set(
-        [
-          x,
-          y + height - drop - under * skirt,
-          z,
-          turn + i * 2.39996 + (roll() - 0.5) * 0.2,
-          rise + (roll() - 0.5) * 0.16,
-          length * (0.92 + 0.12 * roll()) * (0.9 + 0.1 * Math.min(1, age * 4)),
-          roll(),
-          // The oldest go brown from the tip before they die
-          isDead ? 1 : (0.35 * Math.max(0, age - 0.75)) / 0.25,
-        ],
-        at
-      );
-      at += 8;
-    }
-  }
-  for (const [x, y, z, height] of fanPalms) {
-    for (let i = 0; i < FRONDS; i++) {
-      // Two in three are alive, from upright to a little under level. The rest hang down on the trunk.
-      const age = i / (FRONDS - 1);
-      const isDead = age > 0.66;
-      const drop = isDead ? (age - 0.66) / 0.34 : age / 0.66;
-      const rise = isDead ? -0.95 - 0.5 * drop : 1.45 - 2.0 * drop ** 0.9;
-      const heading = i * 2.39996 + (roll() - 0.5) * 0.3;
-      const down = 1.75 + (isDead ? 0.25 + 0.75 * drop : 0.35 * drop);
-      // How long its stalk is, less than nothing for it to be known as a fan
-      const stalk = isDead ? 0.35 + 0.25 * roll() : (0.75 + 0.35 * roll()) * Math.min(1, 0.55 + drop);
-      fronds.set(
-        [
-          x,
-          y + height - down,
-          z,
-          heading,
-          rise + (roll() - 0.5) * 0.2,
-          -stalk,
-          roll(),
-          isDead ? 1 : 0,
-        ],
-        at
-      );
-      at += 8;
-    }
-  }
-  return fronds;
-}
-
 /** Indices for quads with four corners each: a foot, either side, and a tip. */
-export function indexQuads(count: number, order = Array.from({ length: count }, (_, i) => i)) {
-  return Uint16Array.from(
-    order.flatMap((quad) => [0, 1, 2, 2, 1, 3].map((corner) => quad * 4 + corner))
-  );
+export function indexQuads(count: number) {
+  const corners = [0, 1, 2, 2, 1, 3];
+  return Uint16Array.from({ length: count * 6 }, (_, i) => Math.floor(i / 6) * 4 + corners[i % 6]!);
 }
-
-/** Which pairs of leaflets to draw first, so that a few of them still go the whole way down. */
-export const LEAFLET_ORDER = spreadOrder(PINNAE);
-
-/** The leaflets of a frond in that order, a pair at a time. */
-export const indexFrond = () =>
-  indexQuads(
-    PINNAE * 2,
-    LEAFLET_ORDER.flatMap((pair) => [pair * 2, pair * 2 + 1])
-  );
 
 /** Which corners of the rings a limb of fewer sides is made with. */
 const CORNERS: Record<number, number[]> = { 7: [0, 1, 2, 3, 4, 5, 6], 4: [0, 2, 4, 5], 3: [0, 2, 5] };

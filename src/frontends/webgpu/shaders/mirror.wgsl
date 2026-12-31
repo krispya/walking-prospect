@@ -1,4 +1,4 @@
-// What the wet shows: every puddle, the asphalt and the creek pick up the picture upside down, and
+// What the wet shows: every puddle, the asphalt and the pool pick up the picture upside down, and
 // the sky where there is nothing in the way.
 
 @group(1) @binding(0) var colors: texture_2d<f32>;
@@ -63,6 +63,22 @@ fn fresnelOf(square: f32) -> f32 {
   return 0.05 + 0.95 * pow(1.0 - square, 4.0);
 }
 
+/**
+ * How the rain tips the water, from -0.5 to 0.5 either way. Further off the ripples that can be told apart are
+ * longer, and too fine ones would only be specks. One size goes over into the next.
+ */
+fn shiverAt(p: vec2f, away: f32) -> vec2f {
+  let size = max(log2(away / 3.5), 0.0);
+  let time = vec2f(frame.camera.w * 1.3, frame.camera.w * 2.2);
+  let fine = p * 7.0 * exp2(-floor(size)) + time;
+  let wide = p * 3.5 * exp2(-floor(size)) + time;
+  return mix(rippled(fine), rippled(wide), fract(size));
+}
+
+fn rippled(q: vec2f) -> vec2f {
+  return vec2f(noise(q) + noise(q * 2.3 + 9.0), noise(q + 43.0) + noise(q * 2.3 + 71.0)) * 0.5 - 0.5;
+}
+
 fn reflected(color: vec3f, gloss: vec2f, surface: vec4f, uv: vec2f, pixel: vec2i) -> vec3f {
   let dir = lookThrough(uv);
   let p = frame.camera.xyz + dir * surface.w / max(dot(dir, facing()), 0.01);
@@ -75,15 +91,17 @@ fn reflected(color: vec3f, gloss: vec2f, surface: vec4f, uv: vec2f, pixel: vec2i
   // A wall only has the sky to show. Anything flat looks for what stands behind it.
   let level = gloss.g > 0.5;
   // Rain keeps the water moving, and more of it is out of focus the further off it is
-  let q = p.xz * 7.0 + vec2f(frame.camera.w * 1.3, frame.camera.w * 2.2);
-  let shiver = vec2f(noise(q) + noise(q * 2.3 + 9.0), noise(q + 43.0) + noise(q * 2.3 + 71.0)) * 0.5 - 0.5;
   let away = distance(p, frame.camera.xyz);
+  let shiver = shiverAt(p.xz, away);
   let tip = shiver * mix(0.030, 0.006, smoothstep(3.0, 30.0, away));
   let n = select(normalize(vec3f(surface.x, 0.25, surface.y)), normalize(vec3f(surface.x * 0.5 + tip.x, 1.0, surface.y * 0.5 + tip.y)), level);
   var ray = reflect(dir, n);
   ray.y = max(ray.y, 0.02);
   ray = normalize(ray);
-  var shown = mix(clearSky(ray) + sunburst(ray), vec3f(0.50, 0.47, 0.58), 0.45);
+  var shown = (clearSky(ray) + sunburst(ray)) * 0.86;
+  // In the woods it is the leaves overhead, wherever they are out of the picture
+  let overhead = textureSampleLevel(damps, smoothly, mapUv(p.xz + ray.xz * min(9.0 / ray.y, 14.0)), 0.0).g;
+  shown = mix(shown, vec3f(0.30, 0.36, 0.29), 0.8 * smoothstep(0.25, 0.8, overhead));
 
   if (level) {
     var t = 0.12 + 0.12 * hash1(u32(pixel.x) + u32(pixel.y) * 4099u);

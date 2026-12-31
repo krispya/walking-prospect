@@ -17,8 +17,12 @@ const CUBE = 1.9;
 const FEWEST = 3;
 /** and they go with those in the next cube, if the middles of the two are no further apart than this. */
 const REACH = 2.2;
-/** Dead stalks have nothing dark within them either. */
-const WEEDS = SPECIES.indexOf('weeds');
+/** What comes up out of the ground every spring has nothing dark within it either. */
+const HERBS = new Set(
+  (['mustard', 'fern', 'ivy', 'geranium', 'bluebell', 'mugwort', 'flag', 'spatterdock'] as const).map(
+    (name) => SPECIES.indexOf(name)
+  )
+);
 /** From a cube to those beside it, as they are numbered below. */
 const BESIDE = [-1, 0, 1]
   .flatMap((i) => [-1, 0, 1].flatMap((k) => [-1, 0, 1].map((j) => ((i * 1024 + k) * 64 + j) * 256)))
@@ -37,7 +41,7 @@ export function gatherMasses(words: Uint16Array, first: number, count: number) {
   const cubes = new Map<number, Cube>();
   for (let i = first; i < first + count; i++) {
     const at = i * LEAF_WORDS;
-    if ((words[at + 3]! & 255) === WEEDS) continue;
+    if (HERBS.has(words[at + 3]! & 255)) continue;
     const cell = (k: number, steps: number) => Math.floor(words[at + k]! / (CUBE * steps));
     // Only the leaves of one tree go together, for each has a color of its own
     const tree = words[at + 6]! & 255;

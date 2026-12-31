@@ -1,37 +1,45 @@
 /**
- * The trees and shrubs along the walk, in step with SPECIES in scripts/flora/species.py. Garden,
- * pistache, hedge, cypress and sheoak stand for what people plant in yards, and the cedars and redwoods
- * in town were planted too. The rest grow wild along the creek, or did once somebody had planted them
- * there. Weeds are whatever stands dead at the end of the summer. A pole and a wire are no plants, but the
- * power line is made as limbs are. The birch, the maple and the pine are each in one place, on Peppertree.
+ * What grows along the walk, in step with SPECIES in scripts/flora/species.py. The trees are those that the
+ * keepers of the park have counted, and some of their names stand for a few that are hard to tell apart from
+ * the path. Under them come the shrubs, and then what comes up out of the leaf litter every spring: garlic
+ * mustard, ferns, ivy, wild geranium, bluebells and mugwort, with blue flag and spatterdock at the edge of
+ * the pool.
  */
 export const SPECIES = [
-  'liveOak',
-  'valleyOak',
+  'redOak',
+  'pinOak',
+  'whiteOak',
+  'tulipTree',
+  'sweetgum',
+  'blackCherry',
+  'elm',
+  'hackberry',
+  'redMaple',
+  'sugarMaple',
+  'beech',
   'sycamore',
+  'ash',
+  'linden',
+  'birch',
   'cottonwood',
   'willow',
-  'buckeye',
-  'walnut',
-  'cedar',
-  'redwood',
-  'garden',
-  'pistache',
-  'coyoteBrush',
-  'muleFat',
-  'tamarisk',
-  'elder',
-  'hedge',
-  'cypress',
-  'sheoak',
-  'eucalyptus',
-  'elm',
-  'fanPalm',
-  'weeds',
-  'pole',
-  'wire',
-  'birch',
-  'maple',
-  'pine',
+  'locust',
+  'hornbeam',
+  'hawthorn',
+  'dogwood',
+  'crabapple',
+  'whitePine',
+  'holly',
+  'spicebush',
+  'viburnum',
+  'jetbead',
+  'mustard',
+  'fern',
+  'ivy',
+  'geranium',
+  'bluebell',
+  'mugwort',
+  'flag',
+  'spatterdock',
 ] as const;
 export type Species = (typeof SPECIES)[number];

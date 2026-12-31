@@ -1,4 +1,4 @@
-import { layDamp, raiseHills, type LandMap, type ReadAsset, type Survey } from '../land/load.ts';
+import { layDamp, type LandMap, type ReadAsset, type Survey } from '../land/load.ts';
 import { holdBreath, type Breathe } from '../stream/breather.ts';
 import { readColumns, type Column } from '../stream/columns.ts';
 import { endLimbs } from './limbs.ts';
@@ -9,12 +9,6 @@ export type Block = [block: number, first: number, count: number];
 
 /** What land.json says of all that grows there. */
 export type Planting = {
-  /** Where each palm stands, how high its crown reaches, how far out, and how far down from the top. */
-  palms: [x: number, y: number, z: number, height: number, reach: number, depth: number][];
-  /** The same for the one that has fans and not fronds. Its trunk is among the limbs. */
-  fanPalms: [x: number, y: number, z: number, height: number][];
-  /** What is planted in a front yard, and how far across each is. */
-  agaves: [x: number, z: number, across: number][];
   /** Trees near enough to the walk to bump into. */
   trunks: [x: number, z: number, radius: number][];
   leaves: Block[];
@@ -23,28 +17,27 @@ export type Planting = {
 
 /** Reads that out of the survey. It is in the same file as the rest, for one comes sooner than two. */
 export function readPlanting(survey: Survey): Planting {
-  const { palms, fanPalms, agaves, trunks, leaves, limbs } = survey as Survey & Planting;
-  return { palms, fanPalms, agaves, trunks, leaves, limbs };
+  const { trunks, leaves, limbs } = survey as Survey & Planting;
+  return { trunks, leaves, limbs };
 }
 
 /**
  * Loads what does not show until there is something on the paper: how damp the ground is, with the trees
- * that the walk begins among, and then the rest of the trees with the hills behind them. Those are only
- * asked for when the first are here, not to share the line with them.
+ * that the walk begins among, and then the rest of the trees. Those are only asked for when the first are
+ * here, not to share the line with them.
  */
 export function loadGrowth(read: ReadAsset, laid: LandMap | Promise<LandMap>, breathe = holdBreath) {
   const ask = (...names: string[]) => Promise.all([laid, ...names.map(read)]);
   const first = ask('leaves-near.bin', 'limbs-near.bin', 'damp.bin');
-  const others = first.then(() => ask('leaves-far.bin', 'limbs-far.bin', 'hills.bin'));
+  const others = first.then(() => ask('leaves-far.bin', 'limbs-far.bin'));
   const loadNear = async () => {
     const [land, leaves, limbs, file] = await first;
     const damp = await layDamp(land, file!, breathe);
     return { trees: await readTrees(land, 'near', leaves!, limbs!, breathe), damp };
   };
   const loadFar = async () => {
-    const [land, leaves, limbs, file] = await others;
-    const hills = raiseHills(land, file!);
-    return { trees: await readTrees(land, 'far', leaves!, limbs!, breathe), hills };
+    const [land, leaves, limbs] = await others;
+    return { trees: await readTrees(land, 'far', leaves!, limbs!, breathe) };
   };
   return { near: loadNear(), far: loadFar() };
 }

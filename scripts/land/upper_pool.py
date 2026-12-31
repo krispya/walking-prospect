@@ -1,0 +1,150 @@
+"""The south-west shore of the Upper Pool in Prospect Park: what is laid and built along the walk, and where the water stands.
+
+Traced by hand from the state's photograph of spring 2024, with the heights of the lidar, and compared with
+the pictures in references/. All of it is in meters to the east and to the north of ORIGIN in survey.py.
+"""
+
+import numpy as np
+from shapely.geometry import LineString, Polygon
+
+# The walk. It starts on the path under the old elms, passes Dog Beach, bends round the end of the Long Meadow,
+# and goes along the shore under the trees, over the Fallkill and past the fork beyond it.
+ROUTE = [
+    (-51.0, 54), (-51.0, 46), (-51.1, 38), (-50.9, 31), (-50.9, 25), (-52.2, 19), (-54.2, 12), (-55.6, 5.5), (-55.0, -0.5), (-52.6, -6.6),
+    (-49.0, -11.4), (-45.0, -15.6), (-40.4, -19.2), (-35.5, -21.6), (-30.5, -23.2), (-25.4, -25.1), (-20.3, -26.9), (-15.6, -29.0), (-10.8, -31.6),
+    (-5.6, -34.9), (-1.4, -38.0), (2.8, -41.4), (6.4, -44.2), (10.2, -46.9), (15.1, -50.4), (19.6, -52.5), (25, -53.9), (30, -55.1), (34.2, -56.4),
+    (39.6, -58.9), (46, -61.8), (53.6, -65.1)]
+
+# ---- What is laid
+
+# Where the paths meet, as wide as it is in the photograph. The rest of them are lines on the street map
+JUNCTION = Polygon([
+    (-90, 17.4), (-80, 13.8), (-70, 12.6), (-62, 14.5), (-57.4, 17.5), (-54.2, 20.8), (-53.0, 25), (-52.8, 35), (-52.8, 50), (-53.6, 65), (-54.4, 76),
+    (-48.6, 76), (-48.7, 65), (-49.2, 50), (-49.3, 35), (-49.1, 25), (-50.2, 20), (-51.6, 15), (-53.0, 10), (-53.9, 5), (-53.2, 0), (-50.8, -5.4), (-47.0, -10.4),
+    (-43.4, -14.4), (-38.8, -17.8), (-34.6, -19.7), (-30, -21.3), (-24.8, -23.2),
+    (-26.0, -27.0), (-31.2, -25.1), (-36.6, -23.4), (-41.8, -20.9), (-46.6, -17.2), (-50.4, -13.4), (-54.6, -10.2), (-58.6, -9.0), (-62.4, -10.0), (-66.6, -12.4), (-70, -20),
+    (-71.8, -28), (-72.4, -45), (-72.2, -60), (-75.6, -60), (-76.1, -40), (-76, -28), (-75.3, -22), (-72.8, -15), (-69, -9.5), (-65.6, -5), (-64.4, -1), (-65.2, 1.8),
+    (-68.2, 4.6), (-73, 7.4), (-80, 10.6), (-90, 14.2)])
+# On the street map these are lines through the middle of it
+TRACED = JUNCTION.buffer(1.0)
+# How wide the paths are, from the middle to an edge, from where the tracing ends
+HALF_WIDE, HALF_SHORE = 1.8, 1.65
+# Past the bridge it widens to where it forks
+FORK = Polygon([(29, -53.3), (34, -53.9), (41, -51.2), (46, -49), (47.2, -51.6), (41.6, -54.6), (40.6, -56.8), (47, -59.9), (46, -63.4), (39.4, -60.6), (33.6, -58.2), (28.4, -56.7)])
+# Woodchips where the Fallkill Trail begins, spilled a little onto the asphalt
+CHIPS_HALF = 0.95
+
+# The beach for dogs: slabs of worn stone from the path down into the water, and where each of them breaks off
+BEACH = Polygon([
+    (-50.4, 22.6), (-48.6, 23.6), (-46.4, 24.2), (-43.8, 24.8), (-41.4, 23.6), (-40.0, 21.0), (-39.2, 18.0), (-38.7, 14.6), (-38.9, 11.4), (-39.7, 8.8), (-41.4, 6.8),
+    (-44.0, 7.0), (-46.0, 8.2), (-47.6, 10.0), (-49.2, 11.2), (-51.0, 11.4), (-52.4, 11.6), (-51.4, 15.4), (-50.1, 20)])
+# How far the slabs go down into the water, over so many meters, from the line where they get wet
+BEACH_EDGE = [(-43.6, 25.4), (-42.4, 22), (-41.8, 18), (-41.6, 14), (-41.9, 10.6), (-43.0, 6.6)]
+BEACH_DEEP, BEACH_RUN = 0.55, 4.5
+
+# ---- Water
+
+# How high the pools stand, over the sea
+POOL_LEVEL, FALLKILL_LEVEL = 36.33, 38.9
+POOL = Polygon([
+    (-37.2, 58.1), (-33.9, 53.1), (-30.1, 55.2), (-26, 57.6), (-20.8, 59.8), (-15.5, 63.5), (-9, 67.3), (1.4, 68.4), (10.6, 72.7), (23.7, 76.3), (36.7, 75.7),
+    (55.1, 64.9), (61.5, 51.9), (63.4, 36.1), (62.9, 25.5), (63.5, 13.3), (52.4, -7.5), (49.7, -17.9), (43.1, -22.7), (38.9, -29.7), (33.7, -33.7), (20.3, -31.9),
+    (17.3, -31.2), (1.8, -25.3), (-12.2, -19.8), (-25.7, -10.6), (-36.4, -0.3), (-41.2, 3.8), (-42.2, 8.0), (-42.4, 16), (-43.3, 24.2), (-43.3, 29.7), (-42.8, 35.1), (-39.3, 43.8), (-39, 53.5), (-39.7, 58)])
+ISLET = 59664783
+# How deep it is, and how far out from the shore it takes to get so deep
+DEEP, SHELF = 1.3, 7.0
+
+# The Fallkill: over the rocks at its head, still as far as the bridge, and down again into the Upper Pool.
+# Where it runs, how high the water is and how far it goes to either side
+STREAM = [
+    (-8.9, -86.0, 44.2, 0.7), (-8.7, -84.4, 43.7, 0.8), (-8.9, -82.9, 42.9, 1.0), (-8.4, -81.4, 42.2, 1.2), (-8.9, -80.0, 41.1, 1.3), (-8.4, -78.6, 40.4, 1.4), (-8.8, -77.4, 39.4, 1.7),
+    (-8.6, -76.0, 39.0, 2.0), (-8.2, -74.0, FALLKILL_LEVEL, 2.3), (-7.8, -70.0, FALLKILL_LEVEL, 2.5), (-7.4, -65.0, FALLKILL_LEVEL, 2.4), (-6.4, -60.0, FALLKILL_LEVEL, 2.6), (-4.6, -56.4, FALLKILL_LEVEL, 3.2),
+    (-0.8, -54.6, FALLKILL_LEVEL, 2.5), (4.0, -53.7, FALLKILL_LEVEL, 1.9), (8.6, -52.6, FALLKILL_LEVEL, 1.9), (11.4, -50.9, FALLKILL_LEVEL, 1.9), (13.0, -48.8, 38.86, 1.8), (14.2, -46.6, 38.8, 1.7), (15.0, -44.7, 38.45, 1.5),
+    (15.6, -43.3, 37.7, 1.4), (16.0, -42.2, 37.2, 1.5), (16.5, -40.9, 36.62, 1.8), (17.2, -38.6, 36.4, 2.0), (18.0, -35.4, 36.35, 2.2), (18.8, -31.6, POOL_LEVEL, 2.6)]
+
+# ---- What is built
+
+# The Fallkill Bridge, from one bank to the other: heavy planks on beams, and round posts with rails between them
+BRIDGE = [(9.6, -46.5), (15.7, -50.8)]
+BRIDGE_WIDTH, CAMBER = 3.7, 0.16
+BRIDGE_CLEAR = 0.5
+# The black steel fences that keep people and dogs to the paths: posts, a round rail on top, and wire mesh, waist high
+FENCE_HIGH = 1.12
+FENCES = [
+    # The shore, from past the beach to the bridge
+    [(-51.4, 9.0), (-52.2, 4.6), (-51.6, 0.4), (-49.4, -4.6), (-45.8, -9.4), (-42.2, -13.3), (-37.9, -16.6), (-33.9, -18.4), (-29.3, -20.0), (-24.4, -21.9), (-19.0, -23.9), (-13.9, -26.3), (-8.9, -29.0),
+     (-3.7, -32.4), (0.7, -35.7), (5.0, -39.1), (8.6, -41.9), (10.6, -43.5)],
+    # and the woods across from it, with a way in to the Fallkill Trail
+    [(-46.6, -18.4), (-42.4, -21.9), (-37.0, -24.5), (-31.6, -26.2), (-26.4, -28.1), (-21.6, -30.0), (-17.2, -32.0), (-12.8, -34.4), (-7.8, -37.6), (-3.8, -40.6), (-1.4, -42.6)],
+    [(3.4, -45.2), (6.0, -47.3), (8.4, -49.2)],
+    # Past the bridge, on both sides as far as the fork
+    [(16.8, -48.1), (20.6, -50.0), (25.6, -51.4), (30.2, -52.4), (34.2, -52.8), (40.0, -50.4)],
+    [(14.6, -53.7), (18.6, -55.4), (24.2, -57.0), (28.0, -57.8), (33.2, -59.4), (39.0, -61.8), (45.4, -64.6), (54.0, -68.4)],
+    [(42.9, -55.4), (48.0, -58.2), (55.0, -61.2)],
+    # The path under the elms, on the side of the water
+    [(-47.4, 74), (-47.6, 62), (-47.9, 50), (-48.0, 38), (-47.9, 29.5), (-47.2, 26.2)]]
+# Low posts with two cables, out in the water round the beach
+CABLES = [[(-43.2, 26.1), (-39.9, 26.4), (-36.1, 24.9), (-33.9, 22.7), (-33.1, 20.2), (-31.8, 14.2), (-33.9, 8.1), (-35.8, 4.9), (-41.6, 6.1)]]
+CABLE_HIGH = 0.62
+
+# Benches of the kind there is all over the parks of the city, with cast ends and slats: where each is, and which way whoever
+# sits on it looks, in degrees to the left of east
+BENCHES = [(-46.5, 9.9, 62), (-49.0, 10.9, 62), (4.9, -47.2, 53), (-54.9, 33.5, 0), (-55.0, 41.5, 0), (24.6, -51.9, -104)]
+# Waste baskets, of steel wire
+BASKETS = [(-48.6, 24.7), (-48.0, 25.3), (-54.0, 27.4), (42.3, -55.8)]
+
+# Boulders by the way: where, how far across, how high, and by how many degrees each is turned
+BOULDERS = [
+    (-44.6, 24.9, 1.7, 0.85, 20), (-46.6, 25.2, 1.2, 0.62, 80), (-41.4, 5.9, 1.9, 0.9, 130), (-40.2, 7.4, 1.1, 0.5, 10), (-42.9, 7.3, 1.0, 0.45, 60),
+    # The one that people sit on, against the fence at the fork
+    (36.2, -59.7, 0.95, 0.62, 25), (38.2, -60.6, 0.6, 0.35, 70),
+    (8.9, -43.6, 0.95, 0.55, 40), (7.6, -42.6, 0.6, 0.36, 100), (17.4, -47.3, 1.0, 0.6, 15), (8.0, -50.4, 0.9, 0.5, 75), (16.6, -53.6, 0.8, 0.46, 45),
+    (-15.0, -35.2, 1.4, 0.8, 30), (-22.4, -32.6, 0.9, 0.5, 70), (-6.4, -40.6, 1.1, 0.6, 110), (-28.4, -30.6, 0.7, 0.4, 15), (24.0, -59.4, 1.2, 0.7, 55), (12.2, -56.9, 1.5, 0.85, 95), (4.9, -51.2, 1.0, 0.5, 20)]
+# Logs that were left to lie: from where to where, and how thick
+LOGS = [
+    ((-12.4, -37.9), (-8.2, -42.9), 0.24), ((-24.6, -31.8), (-18.4, -34.9), 0.19), ((36.4, -61.4), (31.4, -62.9), 0.27), ((0.4, -49.0), (-3.6, -47.2), 0.17), ((-35.6, -28.6), (-31.4, -31.8), 0.21),
+    ((21.8, -58.6), (27.2, -60.2), 0.16), ((25.6, -43.8), (31.6, -46.9), 0.2), ((-33.4, -13.6), (-29.6, -15.4), 0.15)]
+
+
+def falls():
+    """The rocks that the two falls come down over, and those along the still water between: like BOULDERS.
+
+    The photograph shows a horseshoe of pale boulders round the head of the stream, from (-14, -73) round to (-2, -72)."""
+    rng = np.random.default_rng(1868)
+    rocks = []
+
+    def pile(line, wide, many, low, high):
+        line = LineString(line)
+        for _ in range(many):
+            p, t = line.interpolate(rng.random(), normalized=True), rng.random()
+            size = low + (high - low) * t**1.8
+            x, y = p.x + rng.normal(0, wide / 2), p.y + rng.normal(0, wide / 2)
+            rocks.append((round(x, 2), round(y, 2), round(size, 2), round(size * rng.uniform(0.45, 0.75), 2), int(rng.integers(0, 180))))
+
+    pile([(-14, -72.5), (-13.6, -76), (-12.4, -79.4), (-10.4, -83.6)], 1.7, 46, 0.6, 2.1)
+    pile([(-2.2, -71.6), (-3.2, -75.6), (-4.8, -79.0), (-6.8, -83.8)], 1.7, 46, 0.6, 2.1)
+    # In the falls the water runs between them
+    pile([(-8.7, -84.6), (-8.6, -77.2)], 1.5, 26, 0.4, 1.2)
+    pile([(12.8, -45.6), (13.6, -43.0), (14.4, -40.0)], 1.0, 20, 0.5, 1.5)
+    pile([(17.4, -45.6), (17.9, -43.0), (18.6, -39.6)], 1.0, 20, 0.5, 1.5)
+    pile([(14.9, -44.9), (16.6, -40.4)], 0.9, 15, 0.35, 0.95)
+    pile([(-10.8, -72), (-10.4, -64), (-9.4, -57), (-6, -52.2), (0, -51.6), (6, -50.8)], 0.8, 26, 0.35, 1.0)
+    pile([(-5.4, -72), (-4.8, -64), (-3.6, -59.4), (2, -56.6), (8, -55.4), (12.6, -53.6)], 0.8, 26, 0.35, 1.0)
+    return rocks
+
+
+# ---- What the ground is like
+
+# The Long Meadow, which is mown, and the bays of lawn that run up to the path from it
+MEADOW = Polygon([(-300, -290), (-300, 128), (-215, 112), (-150, 78), (-104, 28), (-90, 14.2), (-80, 10.4), (-73, 7.2), (-68.4, 4.4), (-65.4, 1.6), (-64.6, -1), (-65.8, -5), (-69.2, -9.6), (-73, -15.2), (-75.6, -22),
+                  (-76.3, -40), (-76, -60), (-84, -90), (-108, -130), (-150, -175), (-185, -290)])
+# and between the two paths that go south of the junction, where it is worn and grows long
+WEDGE = Polygon([(-58.6, -9.4), (-54.8, -10.6), (-50.6, -13.8), (-46.8, -17.6), (-44.6, -21.4), (-47.6, -26.6), (-54, -31), (-62, -33.6), (-71.2, -34.4), (-71.4, -28), (-69.6, -20.2), (-66.2, -12.8), (-62.2, -10.4)])
+# The bank under the elms, which has more bare earth than grass
+UNDER_ELMS = Polygon([(-104, 29), (-90, 18), (-80, 14.4), (-70, 13.2), (-62, 15.1), (-57.6, 18.1), (-54.6, 21.4), (-53.5, 26), (-53.3, 50), (-54.2, 66), (-55.2, 78), (-70, 92), (-92, 84), (-108, 60)])
+# The worn strip on the inside of each bend, where feet and wheels cut the corner
+WORN = [LineString([(-80, 9.9), (-73, 6.7), (-68, 3.8), (-64.8, 0.6), (-64.2, -2.2), (-65.6, -6), (-69.6, -11), (-73.6, -16.8)]).buffer(0.75),
+        LineString([(-71, 13.6), (-65, 14.6), (-59.4, 17.4), (-55.6, 21.4)]).buffer(0.8),
+        LineString([(-47.2, 24.4), (-48.9, 25.6), (-49.4, 28.8)]).buffer(1.0),
+        LineString([(-49.4, -14.9), (-46.4, -17.9)]).buffer(0.6)]
+

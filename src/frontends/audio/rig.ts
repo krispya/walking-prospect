@@ -130,7 +130,7 @@ export function createAudioRig(): AudioRig {
   // Let the recordings drift apart so the same drops don't keep landing together.
   const loops: Partial<Record<SampleName, AudioNode[]>> = {
     ...rig.rain.beds,
-    creek: rig.scape.creek.map(({ panner }) => panner),
+    creek: [...rig.scape.creek, rig.scape.falls].map(({ panner }) => panner),
   };
   void loadSamples(context, (name, buffer) => {
     rig.samples[name] = buffer;

@@ -1,11 +1,4 @@
-import {
-  HILLS,
-  type Chart,
-  type Hills,
-  type LandMap,
-  type ReadAsset,
-  type WholeLand,
-} from '../../land/load.ts';
+import type { Chart, LandMap, ReadAsset, WholeLand } from '../../land/load.ts';
 import { markWaterline } from './meshes/shore.ts';
 
 /** The heights of the ground, and the pictures that say what covers it. */
@@ -25,10 +18,8 @@ export function createMaps(device: GPUDevice, { area, heights }: LandMap) {
   const damps = map('Damp', 'rgba8unorm', [wide, deep]);
   // An image is drawn into its texture, not copied
   const tones = map('Tone', 'rgba8unorm', [wide * 2, deep * 2], RENDER_ATTACHMENT);
-  const skyline = map('Skyline', 'r32float', [HILLS.columns, 1]);
-  const slopes = map('Hills', 'rgba8unorm', [HILLS.columns, HILLS.rows]);
   /** In the order the shaders bind them. How large those of the creek are is not known yet. */
-  const all = [ground, covers, damps, tones, skyline, slopes];
+  const all = [ground, covers, damps, tones];
   const creek = ['Creek current', 'Sheltered water'].map((label) => map(label, 'rgba8unorm', [1, 1]));
   return {
     get all() {
@@ -49,10 +40,6 @@ export function createMaps(device: GPUDevice, { area, heights }: LandMap) {
     layDamp(land: LandMap, damp: Chart) {
       markWaterline(land, damp);
       fill(damps, damp.data, damp.channels);
-    },
-    layHills({ skyline: heights, picture }: Hills) {
-      fill(skyline, heights, 4);
-      fill(slopes, picture.data, picture.channels);
     },
     layTone(tone: ImageBitmap) {
       device.queue.copyExternalImageToTexture({ source: tone }, { texture: tones }, [

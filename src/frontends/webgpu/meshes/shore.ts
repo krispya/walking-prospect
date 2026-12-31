@@ -1,29 +1,48 @@
 import { mulberry32 } from 'math/random';
-import type { Chart, LandMap } from '../../../land/load.ts';
-import { gravelBar } from './backwaters.ts';
+import type { Chart, LandMap, WholeLand } from '../../../land/load.ts';
 import { gatherMats, type Patch } from './mats.ts';
 import { creekInstances } from './reaches.ts';
 import type { Section } from './riffles.ts';
 
-/** Give the ground the level of the nearest cross-section of water. The fourth
- * channel of damp is spare. Eight metres spans the whole fall of the survey. */
-export function markWaterline({ area, creek }: LandMap, damp: Chart) {
+/** How many metres of height there is room for in the fourth channel of damp. In step with creekLevel in common.wgsl. */
+export const LEVELS = 10;
+
+/** Gives the ground the level of the nearest water, in the fourth channel of damp, which is spare. */
+export function markWaterline({ area, creek, pools }: LandMap, damp: Chart) {
   const { width, height, data } = damp;
   const nearest = new Float32Array(width * height).fill(Infinity);
-  for (const [x, y, z, half] of creek) {
+  const mark = (x: number, y: number, z: number, reach: number) => {
     const u = x - area.west - 0.5;
     const v = z - area.north - 0.5;
-    const reach = half + 9;
     for (let j = Math.max(0, Math.floor(v - reach)); j <= Math.min(height - 1, v + reach); j++) {
       for (let i = Math.max(0, Math.floor(u - reach)); i <= Math.min(width - 1, u + reach); i++) {
         const k = j * width + i;
         const d = (i - u) ** 2 + (j - v) ** 2;
         if (d >= nearest[k]!) continue;
         nearest[k] = d;
-        data[4 * k + 3] = Math.round((0.5 + y / 8) * 255);
+        data[4 * k + 3] = Math.round((0.5 + y / LEVELS) * 255);
       }
     }
+  };
+  for (const { level, shore } of pools) {
+    for (let j = 0; j < height; j++) {
+      const z = area.north + j + 0.5;
+      const crossings = shore.flatMap(([ax, az], k) => {
+        const [bx, bz] = shore[(k + 1) % shore.length]!;
+        return az > z === bz > z ? [] : [ax + ((z - az) / (bz - az)) * (bx - ax)];
+      });
+      crossings.sort((a, b) => a - b);
+      for (let k = 0; k + 1 < crossings.length; k += 2)
+        for (let x = crossings[k]!; x <= crossings[k + 1]!; x++) mark(x, level, z, 0.8);
+    }
+    for (const [k, [ax, az]] of shore.entries()) {
+      const [bx, bz] = shore[(k + 1) % shore.length]!;
+      const steps = Math.ceil(Math.hypot(bx - ax, bz - az) / 2);
+      for (let step = 0; step < steps; step++)
+        mark(ax + ((bx - ax) * step) / steps, level, az + ((bz - az) * step) / steps, 7);
+    }
   }
+  for (const [x, y, z, half] of creek) mark(x, y, z, half + 5);
 }
 
 /** A crown with a shoulder, and a skirt which disappears into the gravel or the water. */
@@ -38,11 +57,29 @@ export function indexShore() {
   return new Uint16Array(indices);
 }
 
+/** Tells whether people walk on a point, for no stones of the stream to lie there. */
+export function findTrodden({ area, cover, floorHeight, groundHeight }: WholeLand) {
+  const { width, height, channels, data } = cover;
+  const near = (v: number, from: number, long: number, many: number) =>
+    Math.min(many - 1, Math.max(0, Math.floor(((v - from) / (long - 1)) * many)));
+  return (x: number, z: number) => {
+    const at =
+      (near(z, area.north, area.rows, height) * width + near(x, area.west, area.columns, width)) *
+      channels;
+    // The first three are the woodchips, the asphalt and the slabs, and half of a byte is the edge of each
+    return (
+      Math.max(data[at]!, data[at + 1]!, data[at + 2]!) > 122 ||
+      floorHeight(x, z) > groundHeight(x, z) + 0.05
+    );
+  };
+}
+
 /** Loose gravel on the low shelves, and islands of filamentous growth in the
  * quiet water just below them. A positive height sits on land, a negative one floats. */
 export function* seedShore(
   line: Section[],
   ground: LandMap['groundHeight'],
+  isTrodden: (x: number, z: number) => boolean,
   current: Chart,
   pockets: Chart,
   scale: number
@@ -116,7 +153,7 @@ export function* seedShore(
     const bend = before.tx * after.tz - before.tz * after.tx;
     const steps = Math.ceil((b.along - a.along) / cell);
     for (const hand of [-1, 1]) {
-      const bar = Math.min(1, Math.max(gravelBar(a.x, hand), hand * bend * 3.6));
+      const bar = Math.min(1, Math.max(0, hand * bend * 3.6));
       for (let step = 0; step < steps; step++) {
         const t = (step + roll()) / steps;
         const mix = (lo: number, hi: number) => lo + (hi - lo) * t;
@@ -125,7 +162,7 @@ export function* seedShore(
         const water = mix(a.y, b.y);
         const tx = mix(a.tx, b.tx);
         const tz = mix(a.tz, b.tz);
-        const width = 1.28 + bar * 5.6;
+        const width = 0.9 + bar * 1.6;
         const inward = Math.min(3.4, bank);
         for (let k = 0; k * cell < width + inward; k++) {
           const out = (k + roll()) * cell - inward;
@@ -139,7 +176,7 @@ export function* seedShore(
             // Flat gravel lobes extend up the beach. Coarser bands trace earlier water levels.
             const shelf = Math.max(0, 1 - Math.max(0, out) / width);
             const band = 0.5 + 0.5 * Math.cos(high * 42 + 1.8 * Math.sin(along * 0.61));
-            if (roll() > (0.22 + 0.7 * bar) * (0.4 + 0.6 * band) * shelf) continue;
+            if (roll() > (0.22 + 0.7 * bar) * (0.4 + 0.6 * band) * shelf || isTrodden(x, z)) continue;
             if (Math.abs(ground(x - tz * hand * 0.48, z + tx * hand * 0.48) - y) > 0.18) continue;
             const size = (0.021 + 0.079 * roll() ** 2) * (0.77 + 0.46 * band);
             const yaw = Math.atan2(tz, tx) + (roll() - 0.5) * 2.96;

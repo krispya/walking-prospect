@@ -1,4 +1,4 @@
-import { R, type World } from 'koota';
+import type { World } from 'koota';
 import { mat4, vec3, type Mat4, type Vec3 } from 'math';
 import { UNBIND } from '../../body/bind.ts';
 import { partIndex, PARTS, Pose, type Part } from '../../body/traits.ts';
@@ -8,7 +8,6 @@ import { BODY_HEIGHT } from '../../player/config.ts';
 import { IsPlayer, Stature } from '../../player/traits.ts';
 import { Transform } from '../../spatial/traits.ts';
 import { Time } from '../../time/traits.ts';
-import { Car } from '../../traffic/traits.ts';
 import { Sunshine } from '../../weather/traits.ts';
 import { aimSun, SHADES, TO_SUN } from './sun.ts';
 
@@ -44,10 +43,7 @@ export const RAINED = BALLS.length;
 
 const BODY = RAINED_BALLS + RAINED * 4;
 const PREVIOUS_BODY = BODY + PARTS.length * 16;
-/** The cars nearest the eye, which keep the light off the road under them. */
-export const STANDING = 4;
-const CARS = PREVIOUS_BODY + PARTS.length * 16;
-export const FRAME_FLOATS = CARS + STANDING * 4;
+export const FRAME_FLOATS = PREVIOUS_BODY + PARTS.length * 16;
 
 export type FrameSize = {
   renderWidth: number;
@@ -68,18 +64,6 @@ export type FrameSize = {
 const _inverse = mat4.create();
 const _ball = vec3.create();
 const _part = mat4.create();
-
-/** Writes where the nearest cars stand, and their yaw. Where there are none they are far below. */
-function writeStanding(frame: Float32Array, world: World, eye: ArrayLike<number>) {
-  const near: { away: number; at: number[] }[] = [];
-  world.query(R(Transform), Car).each(({ position, rotation }) => {
-    const { $0: x, $1: y, $2: z } = position;
-    const away = Math.hypot(x - eye[0]!, z - eye[2]!);
-    near.push({ away, at: [x, y, z, 2 * Math.atan2(rotation.$1, rotation.$3)] });
-  });
-  near.sort((a, b) => a.away - b.away);
-  for (let i = 0; i < STANDING; i++) frame.set(near[i]?.at ?? [0, -1e3, 0, 0], CARS + i * 4);
-}
 
 /** How hard the wind blows on whatever bends. */
 const WIND = 0.75;
@@ -137,7 +121,6 @@ export function writeFrame(frame: Float32Array, world: World, size: FrameSize) {
     vec3.transformMat4(_ball, at, _part);
     frame.set([_ball[0], _ball[1], _ball[2], radius], RAINED_BALLS + i * 4);
   }
-  writeStanding(frame, world, view.position);
   return cut;
 }
 

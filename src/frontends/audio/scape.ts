@@ -1,25 +1,20 @@
-import type { Entity } from 'koota';
-import type { Planting } from '../../flora/load.ts';
 import type { LandMap } from '../../land/load.ts';
 import { ease, makeFilter, makeGain, type Desk } from './rig.ts';
 
-/** How far off the creek and the palms can still be heard, in metres. */
-const CREEK_REACH = 75;
-const PALM_REACH = 9;
+/** How far off the stream can still be heard, and the falls, in metres. */
+const CREEK_REACH = 45;
+const FALLS_REACH = 90;
 /** Points of the creek between the two places it is heard from. */
 const CREEK_SPREAD = 7;
 
-/** Cars heard at once, the nearest of them, and how far off, in metres. */
-const CARS = 3;
-const CAR_REACH = 130;
-/** Metres per second at which its tires are as loud as they get. */
-const CAR_SPEED = 13;
+/** How steep the stream has to be to be white, in metres down to a metre along. */
+const STEEP = 0.2;
 
 export type Scape = ReturnType<typeof createScape>;
 
-/** Five three-second phrases cut from the same field recording as the hood. */
-const CALLS = [0, 1, 2, 3, 4];
-const CALL_SECONDS = 3;
+/** Six phrases of birds that sing in the park in May, with so many seconds for each. See scripts/sound.py. */
+const CALLS = [0, 1, 2, 3, 4, 5];
+const CALL_SECONDS = 4;
 
 /** Keep the opening close to the child. Once outside, leave long, uneven stretches of rain alone. */
 export function createCalls() {
@@ -50,14 +45,27 @@ function makePanner(context: BaseAudioContext, near: number, rolloff: number) {
   return panner;
 }
 
-/** What there is to hear in the place besides the rain: the creek, the wind, and the streets beyond. */
+/** Where the stream comes down over the rocks, or nowhere if it never does. */
+export function findFalls({ creek }: Pick<LandMap, 'creek'>) {
+  const steep = creek.filter(([x, y, z], i) => {
+    const next = creek[i + 1];
+    return next && y - next[1] > STEEP * Math.hypot(next[0] - x, next[2] - z);
+  });
+  if (!steep.length) return;
+  const mean = (axis: 0 | 1 | 2) => steep.reduce((sum, p) => sum + p[axis], 0) / steep.length;
+  return [mean(0), mean(1), mean(2)] as const;
+}
+
+/** What there is to hear in the place besides the rain: the stream and its falls, the wind, and the city beyond the trees. */
 export function createScape({ context, world, hiss }: Desk) {
-  const creek = [0, 1].map(() => {
-    const panner = makePanner(context, 9, 1.1);
+  const makeWater = (near: number, rolloff: number) => {
+    const panner = makePanner(context, near, rolloff);
     const level = makeGain(context);
     panner.connect(level).connect(world);
     return { panner, level };
-  });
+  };
+  const creek = [0, 1].map(() => makeWater(7, 1.2));
+  const falls = makeWater(9, 1.1);
 
   const air = context.createBufferSource();
   air.buffer = hiss;
@@ -67,37 +75,26 @@ export function createScape({ context, world, hiss }: Desk) {
     .connect(makeFilter(context, 'lowpass', 420))
     .connect(wind)
     .connect(world);
-  // Leaves hiss as they rub, and the dry fronds of a palm rattle higher up
+  // Leaves hiss as they rub. The streets round the park are only a hum that never quite stops
   const rustle = makeGain(context);
   air
     .connect(makeFilter(context, 'bandpass', 3300, 0.45))
     .connect(rustle)
     .connect(world);
-  const fronds = makeGain(context);
+  const city = makeGain(context);
   air
-    .connect(makeFilter(context, 'bandpass', 5600, 0.9))
-    .connect(fronds)
+    .connect(makeFilter(context, 'lowpass', 110))
+    .connect(city)
     .connect(world);
   air.start();
 
-  // Tires on a wet road: a soft wash of noise, over the low hum of the car itself
-  const cars = Array.from({ length: CARS }, (_, i) => {
-    const source = context.createBufferSource();
-    source.buffer = hiss;
-    source.loop = true;
-    source.playbackRate.value = 0.9 + 0.07 * i;
-    const wash = makeFilter(context, 'bandpass', 900, 0.5);
-    const hum = makeFilter(context, 'lowpass', 130);
-    const level = makeGain(context);
-    const panner = makePanner(context, 7, 1.25);
-    source.connect(wash).connect(level);
-    source.connect(hum).connect(makeGain(context, 0.7)).connect(level);
-    level.connect(panner).connect(world);
-    source.start(0, i * 2.3);
-    return { panner, wash, level, car: undefined as Entity | undefined };
-  });
+  // White water is all hiss, over the stream that goes on under it
+  air
+    .connect(makeFilter(context, 'bandpass', 1500, 0.35))
+    .connect(makeGain(context, 0.5))
+    .connect(falls.panner);
 
-  return { creek, wind, rustle, fronds, cars, calls: createCalls() };
+  return { creek, falls, wind, rustle, city, calls: createCalls() };
 }
 
 /** Each phrase comes from one place for its whole length. */
@@ -127,7 +124,7 @@ const place3d = (panner: PannerNode, x: number, y: number, z: number, now: numbe
   ease(panner.positionZ, z, now, 0.1);
 };
 
-/** Moves the creek to the water nearest the child, a little upstream and a little down. */
+/** Moves the stream to the water nearest the child, a little upstream and a little down. The falls stay where they are. */
 export function hearCreek(
   { context, scape }: Desk & { scape: Scape },
   land: LandMap,
@@ -147,62 +144,25 @@ export function hearCreek(
     const at = nearest + (i === 0 ? -1 : 1) * CREEK_SPREAD;
     const [cx, cy, cz] = creek[Math.min(creek.length - 1, Math.max(0, at))]!;
     place3d(panner, cx, cy, cz, now);
-    ease(level.gain, 0.18 * color * Math.max(0, 1 - away / CREEK_REACH), now, 0.4);
+    ease(level.gain, 0.16 * color * Math.max(0, 1 - away / CREEK_REACH), now, 0.4);
   }
+  const white = findFalls(land);
+  if (!white) return;
+  const { panner, level } = scape.falls;
+  place3d(panner, ...white, now);
+  const far = Math.hypot(white[0] - x, white[2] - z);
+  ease(level.gain, 0.3 * color * Math.max(0, 1 - far / FALLS_REACH), now, 0.4);
 }
 
 /** Blows the wind through whatever is near. Gust goes from 0 to 1. */
 export function hearWind(
   { context, scape }: Desk & { scape: Scape },
-  { palms }: Planting,
-  { x, z, gust, canopy, color }: { x: number; z: number; gust: number; canopy: number; color: number }
+  { gust, canopy, color }: { gust: number; canopy: number; color: number }
 ) {
   const now = context.currentTime;
   const strength = gust * gust * color;
-  let near = 0;
-  for (const [px, , pz] of palms) near += Math.exp(-Math.hypot(px - x, pz - z) / PALM_REACH);
   // Most of the air in the trees is already in the rain recordings.
   ease(scape.wind.gain, 0.005 * color + 0.024 * strength, now, 0.55);
   ease(scape.rustle.gain, 0.012 * strength * canopy, now, 0.4);
-  ease(scape.fronds.gain, 0.014 * strength * Math.min(1, near), now, 0.3);
-}
-
-/** A car that can be heard: where it is, and its speed in metres per second. */
-export type Passing = { car: Entity; x: number; y: number; z: number; speed: number };
-
-/** Follows the nearest cars, each with a voice of its own for as long as it is one of them. */
-export function hearCars(
-  { context, scape }: Desk & { scape: Scape },
-  passing: Passing[],
-  x: number,
-  z: number,
-  color: number
-) {
-  const now = context.currentTime;
-  const away = (one: Passing) => Math.hypot(one.x - x, one.z - z);
-  const near = passing
-    .filter((one) => away(one) < CAR_REACH)
-    .sort((a, b) => away(a) - away(b))
-    .slice(0, CARS);
-  const waiting = near.filter(({ car }) => !scape.cars.some((voice) => voice.car === car));
-  for (const voice of scape.cars) {
-    const one = near.find(({ car }) => car === voice.car);
-    if (one) {
-      place3d(voice.panner, one.x, one.y + 0.4, one.z, now);
-      const pace = Math.min(1, one.speed / CAR_SPEED);
-      ease(voice.level.gain, 0.2 * color * (0.06 + 0.94 * pace ** 1.6), now, 0.3);
-      ease(voice.wash.frequency, 420 + 620 * pace, now, 0.3);
-      continue;
-    }
-    ease(voice.level.gain, 0, now, 0.15);
-    // Another takes the voice over once it has died away, and starts from where it is
-    voice.car = undefined;
-    if (voice.level.gain.value > 0.002) continue;
-    const next = waiting.shift();
-    if (!next) continue;
-    voice.car = next.car;
-    voice.panner.positionX.value = next.x;
-    voice.panner.positionY.value = next.y + 0.4;
-    voice.panner.positionZ.value = next.z;
-  }
+  ease(scape.city.gain, 0.02 * color, now, 0.8);
 }

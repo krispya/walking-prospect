@@ -12,15 +12,15 @@ import { aimSun, TO_SUN } from './sun.ts';
 export const SOIL_FORMAT: GPUTextureFormat = 'rgba8unorm-srgb';
 /** Metres that the largest patch of ground a surface can be lit by is across, as a power of two. */
 const WIDEST = 5;
-/** Until it is known: grass, over half of it in the sun. */
-const GRASS = { r: 0.12, g: 0.17, b: 0.045, a: 0.55 };
+/** Until it is known: wet leaves and grass, nearly half of it in the light. */
+const GRASS = { r: 0.1, g: 0.11, b: 0.05, a: 0.45 };
 
 /** Pixels along each side of the sun's view of a part of the land. */
 const VIEW_SIZE = 1024;
 /** Metres along each side of a part, at most. */
 const PART = 178;
 /** How far the sun's view of one reaches to either side of the middle, across the light and up it. */
-const REACH = { across: 128, along: 66 };
+const REACH = { across: 128, along: 96 };
 /** How far toward the sun its middle is, for the trees that throw their shadows in from there. */
 const AHEAD = 35;
 

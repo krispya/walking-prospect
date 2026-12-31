@@ -1,8 +1,8 @@
 import type { Vec3 } from 'math';
 import { mulberry32 } from 'math/random';
 import type { LimbColumns } from '../../flora/limbs.ts';
-import { joinRecords, type Block, type Planting, type Trees } from '../../flora/load.ts';
-import { unpack, type LandMap, type WholeLand } from '../../land/load.ts';
+import { joinRecords, type Block, type Trees } from '../../flora/load.ts';
+import { BELOW, unpack, type LandMap, type WholeLand } from '../../land/load.ts';
 import { workInSpells, type Breathe } from '../../stream/breather.ts';
 import type { Column } from '../../stream/columns.ts';
 import { gatherMasses, LEAF_WORDS, LEAST_MASS_DABS, MASS_DABS } from './crowns.ts';
@@ -19,7 +19,6 @@ import {
   isMassDab,
   LEAST_LEAF_DABS,
   leafDabs,
-  leafletCount,
   limbSides,
   massDabs,
   SHOOT_SIGHT,
@@ -32,17 +31,7 @@ import type { Mesh } from './meshes/builder.ts';
 import { mossLayers } from './meshes/creek.ts';
 import { bubblesPerRaft } from './meshes/foam.ts';
 import { buildBeyond, indexGround } from './meshes/ground.ts';
-import {
-  FRONDS,
-  growFronds,
-  indexBlades,
-  indexFrond,
-  indexLimbs,
-  indexQuads,
-  joinLimbs,
-  LIMB_WORDS,
-  PINNAE,
-} from './meshes/plants.ts';
+import { indexBlades, indexLimbs, indexQuads, joinLimbs, LIMB_WORDS } from './meshes/plants.ts';
 import { DROPS, RING_SIDE, RING_SIGHT } from './meshes/rings.ts';
 import { indexShore } from './meshes/shore.ts';
 import { sortByBlock, type Structures } from './meshes/structures.ts';
@@ -57,8 +46,6 @@ const LEAF_SIGHT = 420;
 /** Room round the middle of a clump for its leaves, and round a limb for the wind to move it. */
 const LEAF_ROOM = 4;
 const LIMB_ROOM = 0.6;
-/** Room round the head of a palm for its fronds. */
-const FROND_ROOM = 7;
 /** A limb leaves no mark in a shadow if its radius is less than this share of a pixel of it. */
 const TWIG = 0.3;
 /** How many tiles of grass could be in sight. */
@@ -142,7 +129,7 @@ async function growLeaves(
   const facing = (level: number) => Math.round((level * 254) / 31 - 127) & 255;
   const share = (level: number) => Math.round((level * 255) / 31);
   // Up from where a height of nothing is as it is packed
-  const groundAt = (x: number, z: number) => groundHeight(area.west + x, area.north + z) + 10;
+  const groundAt = (x: number, z: number) => groundHeight(area.west + x, area.north + z) + BELOW;
   const state = mulberry32.create(5);
   const ranges: Range[] = [];
   const masses: Range[] = [];
@@ -277,7 +264,6 @@ export function measureGround({ area, heights }: LandMap) {
 export async function createScenery(
   uploads: Uploads,
   land: WholeLand,
-  flora: Planting,
   ground: Ground,
   quality: Quality,
   mesh: Structures,
@@ -289,6 +275,7 @@ export async function createScenery(
   const limb = indexLimbs();
   const laid = new Int16Array(countTiles(quality.lawns, quality.tile) * 2);
   const structures = sortByBlock(mesh, area);
+  const wire = sortByBlock(mesh.wire, area);
   await breathe();
   const moss = sortByBlock({ vertices: mesh.vertices, indices: mesh.creek.moss }, area);
   await breathe();
@@ -324,16 +311,10 @@ export async function createScenery(
       buffer: upload('Rings on the creek', mesh.creek.rings.data, VERTEX),
     },
     structures: { ...uploadMesh('Structures', structures), blocks: structures.blocks },
-    palms: [...flora.palms, ...flora.fanPalms].map(([x, y, z, height], i): Range => {
-      const box = emptyBox();
-      growBox(box, [x, y + height - 3.6, z], FROND_ROOM);
-      return { box, first: i * FRONDS, count: FRONDS };
-    }),
-    fronds: upload('Fronds', growFronds(flora), VERTEX),
+    wire: { ...uploadMesh('Wire', wire), blocks: wire.blocks },
     trees: undefined as
       (Awaited<ReturnType<typeof growLeaves>> & Awaited<ReturnType<typeof growLimbs>>) | undefined,
     quads: upload('Quads', indexQuads(Math.max(quality.leaves, MASS_DABS, tufts, bubbles)), INDEX),
-    leaflets: upload('Leaflets', indexFrond(), INDEX),
     limb: { indices: upload('Limb', limb.indices, INDEX), ranges: limb.ranges },
     blades: upload('Blades', indexBlades(tufts * quality.blades), INDEX),
     /** Where the tiles of grass in sight are, for each of the lawns one after another. */
@@ -391,7 +372,7 @@ export function drawScenery(
   eye: ArrayLike<number>,
   { shade, sparse, coarse = 1, reach = LEAF_SIGHT, isRough = false }: Extent
 ) {
-  const { structures, trees, palms, mostLeaves } = scenery;
+  const { structures, trees, mostLeaves } = scenery;
   const isShade = shade !== undefined;
   const solids = isShade ? pipelines.shades[shade]! : pipelines.solids;
   const inSight = (ranges: readonly Range[]) => findInSight(ranges, sight, eye, reach, coarse);
@@ -476,13 +457,6 @@ export function drawScenery(
     }
   }
 
-  pass.setPipeline(solids.frond);
-  pass.setVertexBuffer(0, scenery.fronds);
-  pass.setIndexBuffer(scenery.leaflets, 'uint16');
-  for (const { away, first, count } of inSight(palms)) {
-    pass.drawIndexed(12 * Math.ceil(leafletCount(PINNAE, away, sparse)), count, 0, 0, first);
-  }
-
   if (isShade) return;
   drawGround(pass, pipelines, scenery, sight, eye, { sparse, coarse, reach });
   const { beyond } = scenery;
@@ -506,6 +480,26 @@ function findInSight(
     if (away < reach && sight(range.box)) shown.push({ ...range, away: away * coarse });
   }
   return shown.sort((a, b) => a.away - b.away);
+}
+
+/** How far off the wire of a fence is still told from the air. */
+const WIRE_SIGHT = 60;
+
+/** The mesh of the fences, over whatever is seen through it. It casts no shadow to speak of. */
+export function drawWire(
+  pass: GPURenderPassEncoder,
+  pipelines: Pipelines,
+  { wire }: Scenery,
+  sight: Sight,
+  eye: ArrayLike<number>
+) {
+  const ranges = findInSight(wire.blocks, sight, eye, WIRE_SIGHT, 1);
+  if (!ranges.length) return;
+  pass.setPipeline(pipelines.wire);
+  pass.setVertexBuffer(0, wire.vertices);
+  pass.setIndexBuffer(wire.indices, 'uint32');
+  // The furthest first, for one shows through the next
+  for (const { first, count } of ranges.reverse()) pass.drawIndexed(count, 1, first);
 }
 
 /** Bubbles inherit the depth and reflections of the water. They cast no shadow. */

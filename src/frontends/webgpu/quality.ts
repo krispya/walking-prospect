@@ -84,10 +84,7 @@ export type Quality = {
    */
   shadePace: number;
   sidePace: number;
-  /**
-   * The same for the shadows further off. Those of trees hardly stir from there, but cars that drive
-   * by have theirs drawn every four frames all the same.
-   */
+  /** The same for the shadows further off. Those of trees hardly stir from there. */
   farShadePace: number;
 };
 

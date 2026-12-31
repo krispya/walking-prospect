@@ -62,7 +62,7 @@ await test('each step knows what it lands on', () => {
   assert.equal(on(outside, outside, inside).surfaceAt(x, z), 'paving');
   assert.equal(on(outside, outside, outside).surfaceAt(x, z), 'grass');
 
-  const [bx, bz] = land.pointAt(PLACES.bridge);
+  const [bx, bz] = land.pointAt(PLACES.bridge + 6);
   const bridge = on(inside, outside, outside);
   assert.equal(bridge.surfaceAt(bx, bz), 'bridge');
   assert.equal(bridge.puddleAt(bx, bz), 0);
@@ -135,7 +135,7 @@ await test('distant calls vary in time and skip the last three phrases', () => {
     last = now;
   }
   assert.ok(gaps.size > 5);
-  assert.deepEqual(new Set(played), new Set([0, 1, 2, 3, 4]));
+  assert.deepEqual(new Set(played), new Set([0, 1, 2, 3, 4, 5]));
 });
 
 await test('a new opening clears a pending call and leaves the coat alone', () => {

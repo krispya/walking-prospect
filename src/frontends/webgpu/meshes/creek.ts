@@ -1,12 +1,11 @@
 import { mulberry32 } from 'math/random';
-import { CREEK_DROP, creekProfile } from '../../../land/creek.ts';
 import type { Chart, WholeLand } from '../../../land/load.ts';
 import { backwaters, followBank, pool } from './backwaters.ts';
 import type { Builder } from './builder.ts';
 import { seedFoam } from './foam.ts';
 import { stoneBeds } from './riffles.ts';
 import { seedRings } from './rings.ts';
-import { seedShore } from './shore.ts';
+import { findTrodden, seedShore } from './shore.ts';
 
 /** Samples per metre on a strip unrolled along the creek. */
 export const CURRENT_SCALE = 8;
@@ -18,13 +17,10 @@ export const mossLayers = (samples: number) => (samples === 1 ? 5 : 10);
  * The survey goes downhill. Give the water two coordinates in metres, along the current and
  * across it. The second is stored as a share of the strip, with the middle at one half.
  */
-export function* addCreek(
-  builder: Builder,
-  { creek, channel, groundHeight, floorHeight }: WholeLand
-) {
+export function* addCreek(builder: Builder, land: WholeLand) {
+  const { channel: sections, groundHeight, floorHeight } = land;
   const shapes = mulberry32.create(931);
   const shape = () => mulberry32.sample(shapes);
-  const sections = creekProfile(creek, groundHeight);
   const along = sections.at(-1)!.along;
   const span = 2 * Math.ceil(Math.max(...sections.map((s) => s.half)) + 1);
   // Keep texel centres aligned at half resolution, even at the very end of the creek.
@@ -40,8 +36,7 @@ export function* addCreek(
   yield;
   const scale = CURRENT_SCALE / 2;
   for (const hand of [-1, 1]) {
-    const bank = sections.map(({ x, along, left, right }) => ({
-      x,
+    const bank = sections.map(({ along, left, right }) => ({
       along,
       bank: hand < 0 ? left : right,
     }));
@@ -49,10 +44,20 @@ export function* addCreek(
     yield;
   }
   let last: [number, number] | undefined;
-  for (const { x, y, z, half, along, tx, tz } of sections) {
+  for (const [i, { x, y, z, half, along, tx, tz }] of sections.entries()) {
+    // Tilted where it falls, for the shader to know that it is white there
+    const [above, below] = [
+      sections[Math.max(0, i - 1)]!,
+      sections[Math.min(sections.length - 1, i + 1)]!,
+    ];
+    const fall = (above.y - below.y) / Math.max(below.along - above.along, 0.01);
+    const upright = Math.hypot(1, fall);
     const edge = (side: number) => {
       builder.kind('water', 0.5 + side / span, along);
-      return builder.vertex([x - tz * side, y, z + tx * side], [0, 1, 0]);
+      return builder.vertex(
+        [x - tz * side, y, z + tx * side],
+        [(tx * fall) / upright, 1 / upright, (tz * fall) / upright]
+      );
     };
     const pair: [number, number] = [edge(half), edge(-half)];
     if (last) {
@@ -63,8 +68,7 @@ export function* addCreek(
   }
 
   const moss: number[] = [];
-  // Rock formations span the old channel. Only foam and greenery follow the receding banks.
-  const stones = stoneBeds(channel, groundHeight, CREEK_DROP);
+  const stones = stoneBeds(sections, groundHeight);
   for (const { x, y, z, along, side, radius, top, depth } of stones) {
     yield;
     rock(builder, shape, moss, x, y, z, radius, top, depth);
@@ -89,9 +93,16 @@ export function* addCreek(
     }
   }
   const foam = seedFoam(sections, stones, pockets, scale);
-  const shore = yield* seedShore(sections, groundHeight, current, pockets, CURRENT_SCALE);
+  const shore = yield* seedShore(
+    sections,
+    groundHeight,
+    findTrodden(land),
+    current,
+    pockets,
+    CURRENT_SCALE
+  );
   const rings = seedRings(sections, floorHeight);
-  return { current, pockets, moss: new Uint32Array(moss), foam, shore, rings };
+  return { current, pockets, moss, foam, shore, rings };
 }
 
 /** A water-worn stone with a broad tilted face and an uneven shoulder, rooted in the bed. */

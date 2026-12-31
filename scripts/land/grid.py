@@ -41,10 +41,14 @@ def drawn(shapes, big=4):
     return np.asarray(image.resize((COLS, ROWS), Image.BOX)) > 127
 
 
+# How far over the sea the app has its heights from, and how far under that they may go. In step with BELOW in src/land/load.ts
+BASE, BELOW = 40.2, 20
+
+
 def packed(x, y, h):
     """Whole numbers for the app to read. In step with unpack() in src/land/load.ts."""
     return (np.round((np.asarray(x) - WEST) * 64).clip(0, 65535).astype(np.uint16),
-            np.round((np.asarray(h) - 140) * 256).clip(0, 65535).astype(np.uint16),
+            np.round((np.asarray(h) - BASE + BELOW) * 256).clip(0, 65535).astype(np.uint16),
             np.round((NORTH - np.asarray(y)) * 64).clip(0, 65535).astype(np.uint16))
 
 
@@ -55,7 +59,7 @@ def block_at(x, y):
 
 @dataclass
 class Land:
-    """What the surveys have of the ground and of what is built on it, for whatever grows there to go by."""
+    """What the surveys have of the ground and of what is laid on it, for whatever grows there to go by."""
 
     # Every point of the lidar: where it is, how high over the ground, in which square, and whether it may be a leaf
     x: np.ndarray
@@ -64,23 +68,17 @@ class Land:
     row: np.ndarray
     col: np.ndarray
     leafy: np.ndarray
-    # Of every square: how high the ground is, how high the roof over it is, whether anything is built there, and whether it is asphalt
+    # Of every square: how high the ground is, how green it is from the air before the leaves are out, and how far it is from the walk and from water
     ground: np.ndarray
-    roof: np.ndarray
-    solid: np.ndarray
-    curb: np.ndarray
-    # how green and how bright it is from the air, and how far it is from the walk and from the creek
     green: np.ndarray
-    bright: np.ndarray
     from_route: np.ndarray
-    from_creek: np.ndarray
-    # and whether it is along the creek where the public walks, in the park, round the church, in the town, or on the bank that is mown
-    wild: np.ndarray
-    park: np.ndarray
-    church: np.ndarray
-    town: np.ndarray
-    mown: np.ndarray
-    # All the streets and sidewalks
+    from_water: np.ndarray
+    # and whether it is in one of the pools, on the islet, on the Long Meadow, or worn bare
+    pool: np.ndarray
+    islet: np.ndarray
+    meadow: np.ndarray
+    bare: np.ndarray
+    # All the paths, and the slabs of the beach
     paved: BaseGeometry
     # The walk, a point for every meter of it, and four times as many with how high the path is at each
     route: np.ndarray

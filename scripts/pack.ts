@@ -4,15 +4,14 @@
 //
 //   node scripts/pack.ts
 //
-// Reads scripts/raw, which scripts/build.py, scripts/land/hills.py, scripts/hydrant.py,
-// scripts/child.py and scripts/child-light.ts write, and writes public/assets.
+// Reads scripts/raw, which scripts/build.py, scripts/child.py and scripts/child-light.ts write, and
+// writes public/assets.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { GOES_ON } from '../src/flora/limbs.ts';
 import { readPlanting, type Block } from '../src/flora/load.ts';
 import { findNearby } from '../src/flora/nearby.ts';
-import { SPECIES } from '../src/flora/species.ts';
-import { countApart, findOpening, HILLS, OPENING, type Survey } from '../src/land/load.ts';
+import { countApart, findOpening, OPENING, type Survey } from '../src/land/load.ts';
 import { writeColumns, type Plan } from './columns.ts';
 
 const raw = new URL('raw/', import.meta.url);
@@ -74,17 +73,14 @@ function saveApart(name: string, blocks: Block[], isNear: (block: Block) => bool
   }
 }
 
-/** The radius that a limb tapers off to, in millimeters. Poles and wires are as thick at one end as at the other. */
+/** The radius that a limb tapers off to, in millimeters. */
 const SHARP = 8;
-const TAPERS = new Set(
-  SPECIES.flatMap((name, i) => (['fanPalm', 'pole', 'wire'].includes(name) ? [] : [i]))
-);
 
 /**
  * Takes the edge off the turns of the limbs. They are followed a meter or two at a time, and each joint
  * goes some way to between the ones before and after it, along with whatever else leaves from there.
  */
-function easeLimbs(from: number[][], to: number[][], foot: number[], tip: number[], kind: number[]) {
+function easeLimbs(from: number[][], to: number[][], foot: number[], tip: number[]) {
   const ROUNDS = 3;
   const SHARE = 0.3;
   const keyOf = (end: number[][], i: number) => end.map((axis) => axis[i]).join();
@@ -97,10 +93,8 @@ function easeLimbs(from: number[][], to: number[][], foot: number[], tip: number
   };
   const limbs = foot.map((_, i) => {
     const [a, b] = [jointAt(from, i), jointAt(to, i)];
-    if (TAPERS.has(kind[i]!)) {
-      a.starts.push(i);
-      b.ends.push(i);
-    }
+    a.starts.push(i);
+    b.ends.push(i);
     return [a, b] as const;
   });
   for (const joint of joints.values()) {
@@ -163,7 +157,7 @@ function findRoots(from: number[][], to: number[][], foot: number[], kind: numbe
     }
   }
   for (const i of foot.keys()) {
-    if (!TAPERS.has(kind[i]!) || ends.has(from.map((axis) => axis[i]).join())) continue;
+    if (ends.has(from.map((axis) => axis[i]).join())) continue;
     const p = spot(from, i);
     let least = GAP;
     for (let n = 0; n < 27; n++) {
@@ -243,29 +237,6 @@ save(
   }))
 );
 
-// ---- The hills: how high the skyline is, in steps too small to see, and then a picture
-// of how light and how far they are, where an oak stands and how misty it is, in no more steps than show
-{
-  const file = read('land/hills.bin');
-  const [wide, tall] = new Uint32Array(file, 0, 2) as unknown as [number, number];
-  const floats = new Float32Array(file, 8);
-  const picture = floats.subarray(wide);
-  save('land/hills.bin', [
-    {
-      values: Array.from(floats.subarray(0, wide), (v) => Math.round(v * HILLS.steep)),
-      bytes: 2,
-      guesses: plain,
-    },
-    ...[2, 4, 12, 12].map((step, k): Plan => ({
-      values: Array.from(picture.subarray(k * wide * tall, (k + 1) * wide * tall), (v) =>
-        Math.min(255, Math.round((v * 255) / step) * step)
-      ),
-      bytes: 1,
-      guesses: [['around', wide]],
-    })),
-  ]);
-}
-
 // ---- Clumps of leaves, to the nearest sixteenth of a meter
 {
   const words = new Uint16Array(read('land/leaves.bin'));
@@ -302,7 +273,7 @@ save(
   const [foot, tip] = [3, 7].map((at) => field(words, 10, at, over(8)));
   const kind = field(new Uint8Array(words.buffer), 20, 16);
   const roots = findRoots(from!, to!, foot!, kind);
-  easeLimbs(from!, to!, foot!, tip!, kind);
+  easeLimbs(from!, to!, foot!, tip!);
   // Each goes along with the bough it is on, once that is where it belongs
   const placed = new Set<number>();
   const putBack = (i: number) => {
@@ -319,7 +290,7 @@ save(
   const joints = new Set(foot!.map((_, i) => from!.map((axis) => axis[i]).join()));
   let loose = 0;
   for (const [i, girth] of foot!.entries()) {
-    if (!TAPERS.has(kind[i]!) || joints.has(to!.map((axis) => axis[i]).join())) continue;
+    if (joints.has(to!.map((axis) => axis[i]).join())) continue;
     if (tip![i]! > SHARP) loose++;
     tip![i] = Math.min(tip![i]!, Math.max(SHARP, Math.round(girth * 0.3)));
   }
@@ -340,60 +311,6 @@ save(
     { values: tip!, bytes: 2, guesses: [['beside', 6], ...plain] },
     { values: kind, bytes: 1, guesses: plain },
     { values: field(new Uint8Array(words.buffer), 20, 17), bytes: 1, guesses: plain },
-  ]);
-}
-
-// ---- The houses: every corner once, and then the triangles between them
-{
-  const words = new Uint16Array(read('land/houses.bin'));
-  const bytes = new Uint8Array(words.buffer);
-  const places = new Map<string, number>();
-  const corners: number[][] = [[], [], []];
-  // How many corners back from the newest each one is, and 0 for a new one
-  const back = Array.from({ length: words.length / 4 }, (_, i) => {
-    const corner = words.subarray(i * 4, i * 4 + 3);
-    const known = places.get(corner.join());
-    if (known !== undefined) return places.size - known;
-    places.set(corner.join(), places.size);
-    corner.forEach((value, k) => corners[k]!.push(value));
-    return 0;
-  });
-  save('land/houses.bin', [
-    ...corners.map((values): Plan => ({ values, bytes: 2, guesses: plain })),
-    { values: back, bytes: 2, guesses: plain },
-    // What each triangle is of, and the colors of the house
-    ...[6, 7].map((at): Plan => ({ values: field(bytes, 24, at), bytes: 1, guesses: plain })),
-  ]);
-}
-
-// ---- The hydrant, to a tenth of a millimeter
-{
-  const file = read('street/hydrant.bin');
-  const [vertexCount, indexCount] = new Uint32Array(file, 0, 2) as unknown as [number, number];
-  const floats = new Float32Array(file, 8, vertexCount * 8);
-  const indices = new Uint32Array(file, 8 + vertexCount * 32, indexCount);
-  save('land/hydrant.bin', [
-    ...[0, 1, 2].map((k): Plan => ({
-      values: field(floats, 8, k, (v) => Math.round((v + 2) * 10000)),
-      bytes: 2,
-      guesses: plain,
-    })),
-    // Which way it faces, how open it is, and what it is made of
-    ...[3, 4, 5].map((k): Plan => ({
-      values: field(floats, 8, k, (v) => Math.round(v * 127) + 127),
-      bytes: 1,
-      guesses: plain,
-    })),
-    { values: field(floats, 8, 6, (v) => Math.round(v * 255)), bytes: 1, guesses: plain },
-    { values: field(floats, 8, 7), bytes: 1, guesses: plain },
-    {
-      values: indices,
-      bytes: 2,
-      guesses: [
-        ['before', 1],
-        ['before', 3],
-      ],
-    },
   ]);
 }
 

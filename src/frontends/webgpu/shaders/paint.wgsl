@@ -1,6 +1,6 @@
 // The painter. Takes the finished world and puts on the paper only as much of it as the walk has
 // earned: wet marks first, then pencil lines, then washes of color, and last of all the child. Once
-// the color has settled the paper is forgotten, and it is a picture lit by a low sun.
+// the color has settled the paper is forgotten, and it is a picture of a wet spring day.
 
 // Only how wet it is, in the last of its four numbers
 @group(1) @binding(0) var lights: texture_2d<f32>;
@@ -152,18 +152,11 @@ fn paintFragment(in: PaintOut) -> @location(0) vec4f {
   var soak = 1.0;
   if (frame.painting.x < 1.0 || frame.painting.y < 1.0) {
     let distant = smoothstep(100.0, 200.0, along);
-    // The evening is laid on a stroke at a time
-    var sky = vec4f(dir, 0.5);
-    let evening = eveningIn(offSun(dir)) * smoothstep(700.0, 800.0, along);
-    if (evening > 0.0 && frame.painting.y < 1.0) {
-      let stroke = strokeAt(dir);
-      sky = vec4f(normalize(mix(dir, stroke.xyz, evening)), mix(0.5, stroke.w, evening));
-    }
     let spread = length(p.xz - frame.child.xz) + 1.15 * max(p.y - frame.child.y, 0.0) * (1.0 - distant)
-      + 700.0 * max(sky.y, 0.0) * distant;
+      + 700.0 * max(dir.y, 0.0) * distant;
     let runs = mix(
       0.5 * noise((p.xz + p.y * 0.7) * 0.25) + 0.32 * noise((p.xz - p.y) * 0.88) + 0.18 * noise(p.xz * 3.75),
-      0.5 * noise(sky.xy * 9.0) + 0.3 * noise(sky.xy * 31.0) + 0.2 * sky.w, distant);
+      0.6 * noise(dir.xy * 9.0) + 0.4 * noise(dir.xy * 31.0), distant);
     let front = spread * (RUNNING + 0.9 * runs) + 0.6 * runs;
     let linesReach = pow(EVERYTHING, frame.painting.x) - 1.0;
     let colorReach = pow(EVERYTHING, frame.painting.y) - 1.0;

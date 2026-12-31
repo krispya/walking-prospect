@@ -1,8 +1,7 @@
 import { VERTEX_LAYOUT, type Gpu } from './gpu.ts';
-import { CAR_LAYOUT } from './cars.ts';
 import { CREEK_LAYOUT } from './meshes/reaches.ts';
 import { CHILD_LAYOUT } from './meshes/child.ts';
-import { FROND_LAYOUT, LEAF_LAYOUT, LIMB_LAYOUT, TILE_LAYOUT } from './meshes/plants.ts';
+import { LEAF_LAYOUT, LIMB_LAYOUT, TILE_LAYOUT } from './meshes/plants.ts';
 import type { Quality } from './quality.ts';
 import type { Shaders } from './shaders/index.ts';
 import { STROKE_LAYOUT } from './strokes.ts';
@@ -31,13 +30,13 @@ export const PRINT_FLOATS = 8;
 export const BURST_SIDE = 92;
 
 /** Whatever has the same shape in the picture and in the sun's shadow maps. */
-export const SOLIDS = ['child', 'land', 'leaf', 'mass', 'limb', 'frond', 'car'] as const;
+export const SOLIDS = ['child', 'land', 'leaf', 'mass', 'limb'] as const;
 export type Solid = (typeof SOLIDS)[number];
 /** All of them but the child, who is on the paper first. */
 const STANDING = SOLIDS.filter((name) => name !== 'child');
 
 /** What paints each of them, where it is not one of its own. */
-const FRAGMENTS: Partial<Record<Solid, string>> = { mass: 'leaf', limb: 'plant', frond: 'plant' };
+const FRAGMENTS: Partial<Record<Solid, string>> = { mass: 'leaf', limb: 'plant' };
 
 const LAYOUTS: Record<Solid, GPUVertexBufferLayout[]> = {
   child: [CHILD_LAYOUT],
@@ -45,8 +44,6 @@ const LAYOUTS: Record<Solid, GPUVertexBufferLayout[]> = {
   leaf: [LEAF_LAYOUT],
   mass: [LEAF_LAYOUT],
   limb: [LIMB_LAYOUT],
-  frond: [FROND_LAYOUT],
-  car: [VERTEX_LAYOUT, CAR_LAYOUT],
 };
 
 export type Layouts = ReturnType<typeof createLayouts>;
@@ -69,11 +66,9 @@ export function createLayouts(device: GPUDevice) {
         map(2),
         map(3),
         map(4),
-        map(5, 'unfilterable-float'),
+        map(5),
         map(6),
-        map(7),
-        map(8),
-        { binding: 9, visibility: VERTEX | FRAGMENT, sampler: {} },
+        { binding: 7, visibility: VERTEX | FRAGMENT, sampler: {} },
       ],
     }),
     shades: device.createBindGroupLayout({
@@ -330,6 +325,7 @@ export function createPipelines(
       moss,
       shore,
       mats,
+      wire,
       nooks,
       brighten,
       shrink,
@@ -394,6 +390,20 @@ export function createPipelines(
       drawScene('moss', [VERTEX_LAYOUT]),
       drawScene('shore', [CREEK_LAYOUT]),
       drawScene('mats', [VERTEX_LAYOUT]),
+      drawScene('wire', [VERTEX_LAYOUT], {
+        // It only darkens what is seen through it, which keeps its place and its shine
+        targets: [
+          {
+            format: HDR_FORMAT,
+            blend: { color: over, alpha: over },
+            writeMask: GPUColorWrite.RED | GPUColorWrite.GREEN | GPUColorWrite.BLUE,
+          },
+          { format: HDR_FORMAT, writeMask: 0 },
+          movement && { ...movement, writeMask: 0 },
+          { format: GLOSS_FORMAT, writeMask: 0 },
+        ],
+        depth: { depthWriteEnabled: false },
+      }),
       drawScreen(
         'Nooks',
         nooksModule,
@@ -463,6 +473,7 @@ export function createPipelines(
       moss,
       shore,
       mats,
+      wire,
       nooks,
       brighten,
       shrink,

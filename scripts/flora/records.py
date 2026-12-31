@@ -48,4 +48,5 @@ def write_limbs(planting, path):
 
 def trunks(planting):
     """Where the trunks are that somebody could walk into, and how far out each goes."""
-    return [(round(float(t["x"]), 2), round(-float(t["y"]), 2), round(0.016 * t["H"] + 0.04, 2)) for t in planting.trees.values() if t["H"] > 5 and (t["away"] < 76 or 28 < t["x"] < 188 and 80 < t["y"] < 216) and (t["clumps"] or t["name"] == "fanPalm")]
+    return [(round(float(t["x"]), 2), round(-float(t["y"]), 2), round(t.get("thick", 0.015 * t["H"]) + 0.04, 2))
+            for t in planting.trees.values() if t["H"] > 5 and t["away"] < 60 and t["clumps"]]

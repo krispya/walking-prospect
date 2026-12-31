@@ -1,8 +1,7 @@
 import { PARTS } from '../../../body/traits.ts';
-import type { Survey } from '../../../land/load.ts';
+import { BELOW, type Survey } from '../../../land/load.ts';
 import { EVERYTHING, RUNNING } from '../../../painting/config.ts';
-import { CAR_LENGTH, CAR_WIDTH } from '../../../traffic/config.ts';
-import { RAINED, STANDING } from '../frame.ts';
+import { RAINED } from '../frame.ts';
 import { faceAround, LEAST_MASS_DABS, MASS_DABS } from '../crowns.ts';
 import {
   CLUMP,
@@ -18,15 +17,15 @@ import {
 import { kindConstants } from '../meshes/builder.ts';
 import { CURRENT_SCALE, mossLayers } from '../meshes/creek.ts';
 import { DROPS, RING_SIDE, RING_SIGHT, RING_SQUARE } from '../meshes/rings.ts';
-import { LEAFLET_ORDER, LIMB_SIDES, PINNAE } from '../meshes/plants.ts';
-import { SHORE_SIDES } from '../meshes/shore.ts';
+import { LIMB_SIDES } from '../meshes/plants.ts';
+import { LEVELS, SHORE_SIDES } from '../meshes/shore.ts';
+import { WIRE_HIGH } from '../meshes/structures.ts';
 import { BURST_SIDE } from '../pipelines.ts';
 import type { Quality } from '../quality.ts';
-import { SPRIGS, TUFTS, WIDTHS } from '../sprigs.ts';
+import { SHAPES, SPRIGS, TUFTS, WIDTHS } from '../sprigs.ts';
 import { BUSH_STEMS } from '../twigs.ts';
 import beams from './beams.wgsl?raw';
 import bounce from './bounce.wgsl?raw';
-import cars from './cars.wgsl?raw';
 import childParts from './child.wgsl?raw';
 import common from './common.wgsl?raw';
 import creek from './creek.wgsl?raw';
@@ -51,14 +50,14 @@ export type Shaders = ReturnType<typeof writeShaders>;
 
 /** Tells the shaders all that is known about the land and the tier before they are compiled. */
 export function writeShaders(
-  { area, decks }: Survey,
+  { area, decks, pools }: Survey,
   { samples, shadeSize, leaves, shadeLeaves, blades, tile, steps, sparse }: Quality,
   /** The radius of a limb too thin to leave a mark on each of the shadow maps. */
   twigs: readonly number[]
 ) {
   // Whether to take fewer samples of the picture, where hardly anyone could tell
   const isLight = steps.length > 0;
-  const { width, points } = decks.find(({ kind }) => kind === 'foot')!;
+  const { width, points } = decks[0]!;
   // It arches, and how far shows halfway along
   const [start, middle, end] = [0, (points.length - 1) / 2, points.length - 1].map((i) => points[i]!);
   const rise = middle![1] - (start![1] + end![1]) / 2;
@@ -69,8 +68,8 @@ export function writeShaders(
     `const EVERYTHING: f32 = ${EVERYTHING}.0;`,
     `const RUNNING: f32 = ${RUNNING};`,
     `const RAINED: u32 = ${RAINED}u;`,
-    `const STANDING: u32 = ${STANDING}u;`,
-    `const CAR_HALF = ${vector([CAR_WIDTH / 2, CAR_LENGTH / 2])};`,
+    `const BELOW: f32 = ${BELOW}.0;`,
+    `const LEVELS: f32 = ${LEVELS}.0;`,
     `const AREA = ${vector([area.west, area.north, area.columns - 1, area.rows - 1])};`,
     `const DECK_A = ${vector(start!)};`,
     `const DECK_B = ${vector(end!)};`,
@@ -92,9 +91,8 @@ export function writeShaders(
     `const LAST_BLADE: f32 = ${LAST_BLADE};`,
     `const BLOCK: u32 = ${area.block}u;`,
     `const TWIGS = ${vector([0, ...twigs])};`,
-    `const LEAFLET_RANK = array<u32, ${PINNAE}>(${LEAFLET_ORDER.map((_, pair) => `${LEAFLET_ORDER.indexOf(pair)}u`).join(', ')});`,
-    `const PINNAE: u32 = ${PINNAE}u;`,
     `const LIMB_SIDES: u32 = ${LIMB_SIDES}u;`,
+    `const WIRE_HIGH: f32 = ${WIRE_HIGH.toFixed(3)};`,
     `const SHADE_LEAVES: u32 = ${shadeLeaves}u;`,
     `const SHOOTS: u32 = ${SHOOTS}u;`,
     `const SHOOT_SIGHT: f32 = ${SHOOT_SIGHT};`,
@@ -111,6 +109,8 @@ export function writeShaders(
   ].join('\n');
   const sprigFacts = [
     `const WIDTHS = ${WIDTHS}u;`,
+    ...SHAPES.map((name, i) => `const ${name.toUpperCase()}: f32 = ${i + 1}.0;`),
+    `const CUTS = ${WIDTHS + SHAPES.length}u;`,
     `const SPRIGS = ${SPRIGS}u;`,
     `const TUFTS = ${TUFTS}u;`,
   ].join('\n');
@@ -128,7 +128,6 @@ export function writeShaders(
       land,
       plants,
       childParts,
-      cars,
       soil,
       sky,
     ].join('\n'),
@@ -156,6 +155,8 @@ export function writeShaders(
       shared,
       `const BURST_SIDE: u32 = ${BURST_SIDE}u;`,
       `const DROPS: u32 = ${DROPS}u;`,
+      `const MANY_PONDS = ${pools.length};`,
+      `const PONDS = array<f32, ${pools.length}>(${pools.map(({ level }) => level.toFixed(3)).join(', ')});`,
       `const RING_SIGHT: f32 = ${RING_SIGHT}.0;`,
       `const RING_SIDE: u32 = ${RING_SIDE}u;`,
       `const RING_SQUARE: f32 = ${RING_SQUARE.toFixed(4)};`,

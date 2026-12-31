@@ -6,7 +6,12 @@ the previews that Freesound serves to anyone, kept in node_modules/.cache/sound.
 - pavement: 664162, soft rain drops.wav, by bruno.auzet
 - leaves: 818347, RAIN_Late Spring.Residential Area.Lawn.Under The Shade Of Trees.Drops On Vegetation 1_EM, by newlocknew
 - raincoat: 760054, Light Rain on Umbrella Canvas, by Colonnades
-- hood and calls: 521017, Light rain under umbrella, by richwise
+- hood: 521017, Light rain under umbrella, by richwise
+- calls, of the birds that sing in Prospect Park at the start of May:
+  - wood thrush: 156826, WoodThrushinMorningShawneeForestMay272012, by kvgarlic
+  - robin: 616969, 210504 American Robin, dawn song close, by TRP
+  - cardinal: 572738, Northern Cardinal machine gun song longer 6am 180522, by TRP
+  - red-winged blackbird, which nests in the reeds by the pool: 616947, 210324 Red-winged Blackbird, by TRP
 - creek: 231536, Creek 06 (loop), by VKProduktion
 - path: 455061, footsteps-wet-dirt-and-leaves, by audioninja001
 - paving: 205817, footsteps pavement street, by Yuval
@@ -34,6 +39,8 @@ RATE = 44100
 # In step with src/frontends/audio/samples.ts
 LOOP, MARGIN = 20.0, 0.2
 SLOT, TAKES = 0.5, 8
+# And with src/frontends/audio/scape.ts
+CALL = 4.0
 
 FADE = 1.6
 
@@ -112,23 +119,28 @@ def rain(name, x, passages, kilobits):
     save_loop(name, y, -31, kilobits)
 
 
-def calls(x):
-    """Separate five calls from the patter on the umbrella, each in a three-second slot."""
+def calls(phrases):
+    """Lifts each phrase of song out of the air around it, and puts it in a slot of its own."""
     takes = []
-    for start in [0, 21.35, 24.65, 31.8, 39]:
+    for number, uploader, start in phrases:
+        x = load(number, uploader, 1)[:, 0]
+        f, t, z = stft(x, fs=RATE, nperseg=1764, noverlap=1323)
+        power = gaussian_filter(abs(z) ** 2, (0.8, 1.2))
+        # What is always there at a pitch is the wind, the town and the insects
+        air = np.percentile(power, 40, axis=1, keepdims=True)
+        mask = np.clip((power / (air + 1e-16) - 9) / 40, 0, 1)
+        mask[(f < 1300) | (f > 9000)] = 0
+        _, song = istft(z * gaussian_filter(mask, (1, 1.8)), fs=RATE, nperseg=1764, noverlap=1323)
         a = round(start * RATE)
-        # The calls hold a pitch across several frames. Rain spreads across many pitches at once.
-        f, _, z = stft(x[a : a + 3 * RATE], fs=RATE, nperseg=1764, noverlap=1323)
-        power = abs(z) ** 2
-        local = gaussian_filter(power, (0.6, 1.8))
-        floor = gaussian_filter(power, (12, 1.8))
-        mask = np.clip((local / (floor + 1e-16) - 1.7) / 3, 0, 1)
-        mask[(f < 1700) | (f > 3650)] = 0
-        _, call = istft(z * gaussian_filter(mask, (1, 1.8)), fs=RATE, nperseg=1764, noverlap=1323)
+        call = song[a : a + round(CALL * RATE)].copy()
+        # It comes from up in a tree some way off
+        call = softened(call, 4200, 0.45)
         edge = np.arange(len(call)) / RATE
-        call *= np.sin(np.pi / 2 * np.minimum(1, np.minimum(edge, edge[::-1]) / 0.32)) ** 2
-        takes.append(call * (10 ** (-31 / 20) / level(call)))
-    save("calls", np.concatenate(takes)[:, None], 80)
+        call *= np.sin(np.pi / 2 * np.minimum(1, np.minimum(edge, edge[::-1]) / 0.2)) ** 2
+        # As loud as one another at their loudest, however short they are
+        loudest = np.sqrt(uniform_filter1d(call**2, RATE).max())
+        takes.append(call * (10 ** (-28 / 20) / loudest))
+    save("calls", np.concatenate(takes)[:, None], 64)
 
 
 def loop(name, number, uploader, channels, low, loudness, kilobits, trim=0.5):
@@ -212,7 +224,7 @@ rain("pavement", above(load(664162, 11519060, 2), 140), [(7.6, 9), (51.1, 9), (8
 rain("leaves", above(load(818347, 5828667, 2), 150), [(10, 9), (48, 10), (76, 8)], 112)
 umbrella = load(521017, 1481531, 2)
 rain("hood", above(umbrella, 140), [(42, 16), (5, 15)], 96)
-calls(umbrella[:, 0])
+calls([(156826, 1050391, 52.2), (616969, 97550, 52.3), (572738, 97550, 111.6), (616947, 97550, 9.0), (156826, 1050391, 71.9), (616969, 97550, 66.0)])
 loop("raincoat", 760054, 11666191, 2, 140, -31, 112, 0.3)
 loop("creek", 231536, 4034520, 1, 160, -23, 80)
 path_steps()

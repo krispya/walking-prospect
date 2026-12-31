@@ -1,77 +1,32 @@
-"""Trees made out of the leaves of others, larger or smaller than the lidar has them."""
+"""Trees made out of the leaves of others, for those that the lidar has none of."""
 
 import math
 
 import numpy as np
 
-import portraits
 from grid import own_numbers
-from species import BUSHES
-
-
-def grown_to(leaves, foot, low, high, wide, rng):
-    """The leaves of a tree as they were when it was smaller, or larger, than the lidar has it: from how high to how high, and how far out.
-
-    They are as close together as they were, so there are fewer of them, or more."""
-    up = leaves[:, 9]
-    had = np.percentile(up, 1), np.percentile(up, 99), np.percentile(np.hypot(*(leaves[:, :2] - foot).T), 95)
-    low, high, wide = (was if now is None else now for was, now in zip(had, (low, high, wide)))
-    taller, wider = (high - low) / (had[1] - had[0]), wide / had[2]
-    many = np.arange(round(len(leaves) * taller * wider))
-    leaves = leaves[rng.permutation(len(leaves))[many % len(leaves)]]
-    leaves[:, :2] = foot + (leaves[:, :2] - foot) * wider
-    rise = low + (leaves[:, 9] - had[0]) * taller - leaves[:, 9]
-    # Those that are there twice are beside themselves
-    aside = rng.normal(0, 0.45, (len(leaves), 3)) * leaves[:, 7:8] * (many >= len(up))[:, None]
-    leaves[:, :3] += aside + np.c_[np.zeros((len(leaves), 2)), rise]
-    leaves[:, 9] += aside[:, 2] + rise
-    return leaves
-
-
-def as_seen(grove, clumps):
-    """The same leaves, with as many as it takes on the trees whose size is known from a photograph."""
-    trees = grove.trees
-    for k, tree in trees.items():
-        was_seen = portraits.crown((tree["x"], tree["y"]), float(grove.land.height_at(tree["x"], tree["y"])))
-        is_its = clumps[:, 8] == k
-        if was_seen and tree["H"] > 4 and is_its.any():
-            its = grown_to(clumps[is_its], np.array([tree["x"], tree["y"]]), *was_seen, own_numbers(tree["x"], tree["y"], tree["H"]))
-            print(tree["name"], "of", round(tree["H"], 1), "m was", np.round(its[:, 9].max(), 1), "m high, with", is_its.sum(), "clumps, now", len(its))
-            tree.update(as_seen=True, H=float(its[:, 9].max()) + 0.3, R=float(np.percentile(np.hypot(*(its[:, :2] - [tree["x"], tree["y"]]).T), 90)))
-            clumps = np.vstack([clumps[~is_its], its])
-    return clumps
+from species import BUSHES, EVERGREEN, SMALL
 
 
 class Kin:
-    """The trees as the laser struck them. What was cut down looked like whichever tree of its kind is most like it now."""
+    """The trees as the laser struck them. One that it missed is like whichever of its kind has most nearly its shape."""
 
     def __init__(self, grove, clumps):
         self.grove, self.struck = grove, clumps
         self.trees = [k for k, t in grove.trees.items() if not t.get("planted")]
         self.as_struck = {k: dict(grove.trees[k]) for k in self.trees}
-        self.count(clumps)
+        self.many = np.bincount(clumps[:, 8].astype(int), minlength=max(grove.trees) + 1)
 
-    def count(self, clumps):
-        """How many clumps each tree has. One with too few of them is no model for another."""
-        self.many = np.bincount(clumps[:, 8].astype(int), minlength=max(self.grove.trees) + 1)
-
-    def like(self, name, a, b, high, wide, rng=None):
+    def like(self, name, a, b, high, wide, **more):
         """Plants one, with the leaves of whichever is most like it."""
-        trees, struck_trees, as_struck, many = self.grove.trees, self.trees, self.as_struck, self.many
-        rng = rng or own_numbers(a, b, high)
-        k, base = self.grove.plant_one(name, a, b, high, wide)
-        if high < 7 and name not in (*BUSHES, "liveOak", "valleyOak"):
-            # A young tree is a ball of leaves, a little ragged, on a bare stem
-            many_ = round(6.5 * wide * high * 0.62)
-            rise, turn = 1 - 2 * (np.arange(many_) + 0.5) / many_, np.arange(many_) * 2.39996 + rng.random() * 6.283
-            way_out = np.stack([np.cos(turn) * np.sqrt(1 - rise**2), np.sin(turn) * np.sqrt(1 - rise**2), rise], 1)
-            deep = 0.62 + 0.4 * rng.random((many_, 1)) ** 0.6
-            p = np.array([a, b, base + 0.64 * high]) + way_out * deep * [wide - 0.3, wide - 0.3, 0.34 * high]
-            column = np.ones(many_)
-            return np.c_[p, way_out * 0.92, 0.65 + 0.3 * rise, column * 0.8, column * k, p[:, 2] - base]
-        alike = lambda t: abs(math.log(t["H"] / high)) + 0.6 * abs(math.log(t["R"] / t["H"] * high / wide)) + 0.004 * abs(t["away"] - trees[k]["away"])
-        kin = BUSHES if name in BUSHES else (name,)
-        model = min((j for j in struck_trees if as_struck[j]["name"] in kin and many[j] > min(9 * high * wide, max(many[i] for i in struck_trees if as_struck[i]["name"] in kin) - 1)), key=lambda j: alike(as_struck[j]))
+        trees, as_struck, many = self.grove.trees, self.as_struck, self.many
+        rng = own_numbers(a, b, high)
+        k, base = self.grove.plant_one(name, a, b, high, wide, **more)
+        if high < 8 or name in SMALL:
+            return self.young(k, name, a, b, base, high, wide, rng)
+        alike = lambda t: abs(math.log(t["H"] / high)) + 0.6 * abs(math.log(t["R"] / t["H"] * high / wide)) + 0.004 * abs(t["away"] - trees[k]["away"]) + 0.5 * (t["name"] != name)
+        models = [j for j in self.trees if as_struck[j]["H"] > 8 and many[j] > min(7 * high * wide, 160) and as_struck[j]["name"] not in EVERGREEN]
+        model = min(models, key=lambda j: alike(as_struck[j]))
         leaves, tree = self.struck[self.struck[:, 8] == model].copy(), as_struck[model]
         heart, turn = np.median(leaves[:, :2], 0), rng.random() * 6.283
         turned = np.array([[math.cos(turn), -math.sin(turn)], [math.sin(turn), math.cos(turn)]])
@@ -80,8 +35,48 @@ class Kin:
         leaves[:, 2] = base + (leaves[:, 2] - self.grove.land.height_at(tree["x"], tree["y"])) * high / tree["H"]
         leaves[:, 3:5] = leaves[:, 3:5] @ turned.T
         leaves[:, 8], leaves[:, 9] = k, leaves[:, 9] * high / tree["H"]
-        if trees[k]["away"] > 20 and leaves[0, 7] < 1:
-            # Fewer and larger ones, where nobody comes close
-            leaves = leaves[rng.random(len(leaves)) < 0.5]
-            leaves[:, 7] *= 1.35
+        # As close together as they were, however large it is now
+        share = min(1, (high * wide) / (tree["H"] * tree["R"]))
+        # It stands in the shade of what kept the laser from it, and has none but on the ends of its boughs
+        leaves = leaves[(leaves[:, 9] > 0.34 * high) & (rng.random(len(leaves)) < share)]
+        leaves[:, 6] *= 0.75
         return leaves
+
+    def young(self, k, name, a, b, base, high, wide, rng):
+        """A small tree: level sprays of leaves in a crown as wide as it is high, on a bare stem or a few of them."""
+        low = 0.12 if name in ("hawthorn", "crabapple", "holly") else 0.3 if name in SMALL else 0.36
+        many = round(5.2 * wide * high * (1 - low))
+        rise, turn = 1 - 2 * (np.arange(many) + 0.5) / many, np.arange(many) * 2.39996 + rng.random() * 6.283
+        level = np.sqrt(1 - rise**2)
+        deep = 0.5 + 0.52 * rng.random(many) ** 0.6
+        # One side of it reached further for the light
+        toward = 1 + 0.3 * np.cos(turn - rng.random() * 6.283)
+        tier = 0.5 * (1 - low) * high
+        up = low * high + tier * (1 + rise * deep)
+        if name in ("dogwood", "hawthorn", "hornbeam"):
+            apart = 0.75
+            up = np.maximum(low * high, np.round(up / apart) * apart + rng.normal(0, 0.09, many))
+        narrow = np.where(up > 0.62 * high, 1 - 0.5 * ((up / high - 0.62) / 0.38), 1) if name == "holly" else 1
+        out = level * deep * toward * narrow * max(wide - 0.3, 0.3)
+        way_out = np.stack([np.cos(turn), np.sin(turn)], 1)
+        p = np.c_[np.array([a, b]) + way_out * out[:, None], base + up]
+        column = np.ones(many)
+        return np.c_[p, way_out * (level * 0.92)[:, None], 0.5 + 0.35 * rise, (0.55 + 0.3 * rise) * column, column * (0.8 if high > 2.6 else 0.5), column * k, up]
+
+    def bush(self, name, a, b, high, wide):
+        """Leaves all through a bush, thicker toward the outside of it, on stems that come up from one place."""
+        rng = own_numbers(a, b, high)
+        k, base = self.grove.plant_one(name, a, b, high, wide)
+        many = max(5, round(9 * wide * high * wide**0.5))
+        up = 0.16 + 0.84 * rng.random(many) ** 0.8
+        turn = np.arange(many) * 2.39996 + rng.random() * 6.283
+        level = np.sqrt((1 - ((up - 0.6) / 0.62) ** 2).clip(0.05, 1))
+        out = wide * level * (0.45 + 0.55 * rng.random(many) ** 0.5)
+        way_out = np.stack([np.cos(turn), np.sin(turn)], 1)
+        spots = np.array([a, b]) + way_out * out[:, None]
+        column = np.ones(many)
+        ground = self.grove.land.height_at(*spots.T)
+        return np.c_[spots, np.maximum(base, ground) + up * high, way_out * 0.8, 0.5 * column, 0.45 + 0.5 * up, 0.55 * column, k * column, up * high]
+
+
+assert set(SMALL).isdisjoint(BUSHES)

@@ -3,7 +3,7 @@ import { LEAST_MASS_DABS, MASS_DABS } from './crowns.ts';
 /**
  * How much of each thing is drawn at a distance. `sparse` is where a tier begins to draw less than
  * all of it, in metres. The shaders do the same sums, so that what is left out here has already
- * shrunk to nothing there: see clumpShare, leafletCount and finest in plants.wgsl.
+ * shrunk to nothing there: see clumpShare and finest in plants.wgsl.
  */
 
 /** The fewest dabs round a point. What is inside the crowns shows between them. See crowns.ts. */
@@ -43,10 +43,6 @@ export const isDab = (away: number, sparse: number) => away > 2 * sparse;
  */
 export const isMassDab = (away: number, sparse: number) =>
   Number.isFinite(sparse) ? isDab(away, sparse) : away > 18;
-
-/** Pairs of leaflets along the frond of a palm. */
-export const leafletCount = (most: number, away: number, sparse: number) =>
-  Math.min(most, Math.max(7, (most * sparse * 0.6) / Math.max(away, 1)));
 
 /** The radius of the thinnest limb worth drawing. Past `sparse` a twig is thinner than a pixel. */
 export const finestLimb = (away: number, sparse: number) =>
@@ -94,14 +90,3 @@ export const bladeLevel = (away: number, thins: number) =>
     Math.max(0, Math.floor(-2 * Math.log2(LAST_BLADE * bladeShare(away, thins))))
   );
 export const bladesAt = (level: number, most: number) => Math.ceil(most * 2 ** (-level / 2));
-
-/** The order to draw things in so that however few are drawn, they are spread evenly. */
-export function spreadOrder(count: number) {
-  const bits = Math.ceil(Math.log2(Math.max(count, 2)));
-  const flip = (i: number) => {
-    let flipped = 0;
-    for (let bit = 0; bit < bits; bit++) if (i & (1 << bit)) flipped |= 1 << (bits - 1 - bit);
-    return flipped;
-  };
-  return Array.from({ length: 1 << bits }, (_, i) => flip(i)).filter((i) => i < count);
-}

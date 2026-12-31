@@ -1,4 +1,4 @@
-// The soft dark where one thing meets another: under a hydrant, along the foot of a wall, in the
+// The soft dark where one thing meets another: under a bench, along the foot of a boulder, in the
 // folds of a crown. Drawn at half the size of the scene, and put on by the mirror before the wet
 // picks anything up.
 
@@ -51,8 +51,8 @@ fn nooksFragment(in: NooksOut) -> @location(0) vec4f {
   if (isBlade) { n = vec3f(0.0, 1.0, 0.0); } else if (dot(n, in.ray) > 0.03 * length(in.ray)) { n.y = -n.y; }
   let isGround = smoothstep(0.35, 0.8, n.y);
   let isBuilt = !isPlant && !isChild;
-  // A step at the child's feet, and more of the big shapes further off. Under a porch or an eave it is
-  // dark from as far off as the roof is high.
+  // A step at the child's feet, and more of the big shapes further off. Under a bench or
+  // a bridge it is dark from as far off as that is high.
   let reach = 0.95 + 0.035 * depth + select(0.0, 1.5 * (1.0 - isGround), isBuilt);
   let wide = min(reach / (length(in.down) * depth), 0.14) * size.y;
   // Every pixel of a square of sixteen looks another way, and the mirror takes the mean of them

@@ -1,21 +1,19 @@
-import { Global, R, Self, system, type World } from 'koota';
+import { Global, R, system, type World } from 'koota';
 import { quat, vec3 } from 'math';
 import { POSES } from '../../body/config.ts';
 import { Pose } from '../../body/traits.ts';
 import { IsActive, View } from '../../camera/traits.ts';
 import { Painting } from '../../painting/traits.ts';
-import { Flora } from '../../flora/traits.ts';
 import { Land } from '../../land/traits.ts';
 import { Gait, IsPlayer } from '../../player/traits.ts';
 import { Transform } from '../../spatial/traits.ts';
 import { Time } from '../../time/traits.ts';
-import { Drive } from '../../traffic/traits.ts';
 import { playStep } from './footsteps.ts';
 import { gustAt, noise } from './ground.ts';
 import { mixRain } from './mix.ts';
 import { levelRain, shed } from './rain.ts';
 import { ease } from './rig.ts';
-import { hearCalls, hearCars, hearCreek, hearWind, type Passing } from './scape.ts';
+import { hearCalls, hearCreek, hearWind } from './scape.ts';
 import { Audio } from './traits.ts';
 
 /** How loud everything is together, and how high the child's ears are, in metres. */
@@ -80,7 +78,7 @@ export const updateRain = system((world) => {
   });
 });
 
-/** Brings in the creek, the wind and the cars with the color. */
+/** Brings in the stream, the wind and the city with the color. */
 export const updateScape = system((world) => {
   const heard = listen(world);
   if (!heard) return;
@@ -89,13 +87,8 @@ export const updateScape = system((world) => {
   const { color } = world.get(Painting)!;
   const gust = gustAt(x, z, world.get(Time)!.elapsed);
   hearCreek(rig, land, x, z, color);
-  hearWind(rig, world.get(Flora)!, { x, z, gust, canopy: rig.ground?.canopyAt(x, z) ?? 0, color });
+  hearWind(rig, { gust, canopy: rig.ground?.canopyAt(x, z) ?? 0, color });
   hearCalls(rig, color);
-  const passing: Passing[] = [];
-  world.query(R(Transform, Drive), Self).each(({ position }, { speed }, car) => {
-    passing.push({ car, x: position.$0, y: position.$1, z: position.$2, speed });
-  });
-  hearCars(rig, passing, x, z, color);
 });
 
 /** Plays every footfall since the last frame, on whatever is under that foot. */

@@ -1,17 +1,20 @@
 import { vec3, type Vec3 } from 'math';
 
-/** The way to the sun: low in the north-east, ahead of the child for most of the walk. */
-export const TO_SUN = vec3.normalize(vec3.create(), [0.81, 0.42, -0.43]);
+/**
+ * The way to the sun, which is behind the cloud: in the south-east in the middle of a morning in May, ahead of
+ * the child for most of the walk.
+ */
+export const TO_SUN = vec3.normalize(vec3.create(), [0.66, 0.62, 0.42]);
 
 /**
  * How far the sun's near and far shadow maps reach either way from the child, across the light and
- * up it. The sun is so low that a map covers more than twice as much of the ground along the light.
+ * up it. The sun is low enough that a map covers more of the ground along the light.
  * The child stands in the middle of them whichever way the camera turns, or their edges would sweep
  * over the ground with it.
  */
 export const SHADES = [
-  { across: 22, along: 15 },
-  { across: 112, along: 72 },
+  { across: 22, along: 20 },
+  { across: 112, along: 98 },
 ] as const;
 
 /** Half of how deep a shadow map is along the light, in metres. */

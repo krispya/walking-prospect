@@ -10,14 +10,13 @@ from shapely import contains_xy
 import wood as growth
 from grid import own_numbers
 from shapes import axis_of
-from species import FLAT_ON
+from species import HERBS
 
 # How the boughs of whatever has a single trunk leave it. For each meter out, how much lower down the
 # trunk than its end a bough begins, how far it arches over the straight way, how thick a trunk is for
 # its height, how much of the trunk is bare, and how many boughs there are to a meter of it
-SPIRES = dict(cedar=(-0.06, 0.13, 0.021, 0.12, 1.5), redwood=(-0.1, 0.06, 0.021, 0.15, 1.6), cypress=(0, 0, 0.016, 0, 0),
-              # and its boughs climb out of the trunk
-              pine=(0.28, -0.05, 0.019, 0.24, 1.7))
+# A white pine has lost its lowest boughs, and the rest go out level in tiers and turn up at the ends
+SPIRES = dict(whitePine=(0.06, -0.07, 0.019, 0.3, 1.3), holly=(0.1, 0.02, 0.013, 0.05, 2.4))
 
 
 def unit(v):
@@ -51,19 +50,14 @@ class Boughs:
         """A trunk that goes all the way up, and boughs that come off it on every side."""
         rng, limbs = self.rng, self.limbs
         H, (lift, arch, stout, bare, many) = tree["H"], SPIRES[tree["name"]]
-        # It wanders a little on the way up, unless it is known how, and spreads where it goes into the ground
-        known = tree.get("known")
-        steps = np.unique(np.r_[0, 0.35, 0.9, np.arange(2.2, H * 0.97, 1.6 if known else 2.4), H * 0.97])
-        sway = nd.gaussian_filter1d(rng.normal(0, 0.012 * H, (len(steps), 2)), 1.6, axis=0) * np.minimum(1, steps / 4)[:, None] * (0 if known else 1)
+        # It wanders a little on the way up, and spreads where it goes into the ground
+        steps = np.unique(np.r_[0, 0.35, 0.9, np.arange(2.2, H * 0.97, 2.4), H * 0.97])
+        sway = nd.gaussian_filter1d(rng.normal(0, 0.012 * H, (len(steps), 2)), 1.6, axis=0) * np.minimum(1, steps / 4)[:, None]
         if "lean" in tree:
             sway += axis_of(tree, steps)
         stem = foot + np.c_[sway, steps]
-        girth = stout * H * (1 - steps / H) ** 0.85 + 0.012 + 0.45 * stout * H * np.exp(-steps / 0.45)
-        if known and known["radius"] is not None:
-            # As thick as it was seen to be, and above that it thins to nothing at the top
-            end = known["trunk"][-1, 2]
-            girth = np.where(steps <= end, np.interp(steps, known["trunk"][:, 2], known["radius"]), known["radius"][-1] * ((H - steps) / (H - end)).clip(0, 1) ** 0.85)
-            girth = np.maximum(girth, 0.012 + 0.004 * (H - steps))
+        thick = tree.get("thick") or stout * H
+        girth = thick * (1 - steps / H) ** 0.85 + 0.012 + 0.45 * thick * np.exp(-steps / 0.45)
         limbs.append((foot - [0, 0, 0.4], stem[0], girth[0] * 1.15, girth[0], tree))
         for i in range(len(steps) - 1):
             limbs.append((stem[i], stem[i + 1], girth[i], girth[i + 1], tree))
@@ -118,22 +112,6 @@ class Boughs:
                 self.bow(start, (start + crown[j]) / 2 + [0, 0, 0.10 * gap_] + rng.normal(0, 0.06 * gap_, 3), crown[j], (min(thick * 0.4, 0.034), 0.007), tree, 3)
             left &= ~mine
 
-    def grow_gum(self, tree):
-        """The trunk of a eucalyptus, what it parts into, and the boughs out to the tufts."""
-        limbs = self.limbs
-        foot, crotch, stems, boughs = tree["gum"]
-        stout = 0.013 * tree["H"]
-        limbs.append((foot - [0, 0, 0.4], foot + [0, 0, 0.9], stout * 1.5, stout * 1.08, tree))
-        self.bow(foot + [0, 0, 0.9], (foot + crotch) / 2, crotch, (stout * 1.08, stout * 0.86), tree, 4)
-        for stem in stems:
-            girth = np.linspace(stout * 0.86 / math.sqrt(len(stems)) ** 0.7, 0.03, len(stem))
-            for i in range(len(stem) - 1):
-                limbs.append((stem[i], stem[i + 1], girth[i], girth[i + 1], tree))
-        for start, end in boughs:
-            if start is not None:
-                gap = np.linalg.norm(end - start)
-                self.bow(start, (start + end) / 2 - [0, 0, 0.12 * gap], end, (0.03 + 0.012 * gap, 0.015), tree, 3)
-
     def grow(self, tree, crown):
         """Runs branches from the foot of a tree to the middle of each part of its crown."""
         grove, limbs, rng = self.grove, self.limbs, self.rng
@@ -141,31 +119,20 @@ class Boughs:
         if not tree.get("set"):
             grove.rooted(tree, tree["R"] + 1)
         foot = grove.foot_of(tree)
-        name, H, tree["foot"], known = tree["name"], tree["H"], foot, tree.get("known")
+        name, H, tree["foot"], known = tree["name"], tree["H"], foot, None
         if name in SPIRES:
             self.grow_spire(tree, crown, foot)
-            return
-        if name == "fanPalm":
-            steps = np.r_[-0.3, 0.2, 0.6, np.linspace(1.5, H - tree["R"] + 0.25, 7)]
-            stem = foot + np.c_[0.05 * np.sin(steps * 0.3), 0.04 * np.sin(steps * 0.21), steps]
-            # Thick where it goes into the ground, and again where the feet of old leaves are still on it
-            girth = 0.165 + 0.15 * np.exp(-steps.clip(0) / 0.6) + 0.06 * (steps > H - tree["R"] - 1.2)
-            for i in range(len(steps) - 1):
-                limbs.append((stem[i], stem[i + 1], girth[i], girth[i + 1], tree))
-            return
-        if "gum" in tree:
-            self.grow_gum(tree)
             return
         # The further from the walk, the longer the steps and the fewer the twigs
         stride, finest = (1, 0.019) if tree["away"] < 45 else (1.7, 0.042) if tree["away"] < 80 else (2.6, 0.085)
         step = max(min(0.45, 0.15 * H), 0.045 * H + 0.08) * stride
         # The stems of a bush are no thicker than the twigs of a tree
         finest = min(finest, 0.0045 * H) if tree["away"] < 45 else finest
-        if not known and name in growth.WANDERS and H > 7:
-            known = growth.wandering(name, H, np.median(crown[:, :2], 0) - foot[:2], rng)
-        if known:
+        if name in growth.WANDERS and H > 7:
+            known = growth.wandering(name, H, np.median(crown[:, :2], 0) - foot[:2], rng, float(np.clip(2.3 - 5.5 * (tree.get("thick") or 0.24), 1, 1.8)))
+        if known is not None:
             tree["traced"] = growth.traced(foot, known)
-        limbs.extend((*length, tree) for length in growth.colonize(foot, crown, name, H, step, finest, rng, grove.over, known))
+        limbs.extend((*length, tree) for length in growth.colonize(foot, crown, name, H, step, finest, rng, grove.over, known, tree.get("thick")))
 
     def hold(self, tree, crown, mine):
         """Runs a bough to whatever leaves are far from all the wood of their tree, and says which are too few to be worth one."""
@@ -201,7 +168,7 @@ class Boughs:
         return kept
 
 
-def grow_wood(grove, clumps, known_trees):
+def grow_wood(grove, clumps):
     """The limbs of every tree, and the leaves in the order of their trees, with which of them are held."""
     trees = grove.trees
     order = np.argsort(clumps[:, 8], kind="stable")
@@ -214,13 +181,13 @@ def grow_wood(grove, clumps, known_trees):
         # Numbers of its own, for no other tree to grow differently when one does
         boughs.rng = own_numbers(tree["x"], tree["y"], tree["H"])
         # From close by it shows that a bush too has branches, and that they come up from one place
-        if (b > a or tree["name"] == "fanPalm") and tree["away"] < 170 and (tree["H"] > 2.6 or tree["H"] > 1.1 and tree["away"] < 45 and tree["name"] not in ("hedge", "weeds", "cypress")):
+        if b > a and tree["away"] < 170 and tree["name"] not in HERBS and (tree["H"] > 2.6 or tree["H"] > 0.8 and tree["away"] < 45):
             before = len(boughs.limbs)
             boughs.grow(tree, clumps[a:b, :3])
-            if b > a and tree["away"] < 45 and len(boughs.limbs) > before and tree["name"] != "cypress":
+            if tree["away"] < 45 and len(boughs.limbs) > before:
                 kept[a:b] = boughs.hold(tree, clumps[a:b, :3], boughs.limbs[before:])
-    in_the_way = [(t["name"], *np.round(t["foot"][:2], 1)) for t in trees.values() if "foot" in t and t["name"] not in FLAT_ON and t["H"] > 2.8 and contains_xy(grove.land.paved, *t["foot"][:2])]
-    assert not in_the_way, f"these grow out of a street or a walk: {in_the_way}"
+    in_the_way = [(t["name"], *np.round(t["foot"][:2], 1)) for t in trees.values() if "foot" in t and t["name"] not in HERBS and t["H"] > 1.6 and contains_xy(grove.land.paved, *t["foot"][:2])]
+    assert not in_the_way, f"these grow out of a path: {in_the_way}"
     limbs = growth.bend(boughs.limbs, grove.over)
     held = np.flatnonzero(kept)
     limbs, lost = growth.trim(limbs, clumps[held, :3], np.array([id(trees[int(k)]) for k in clumps[held, 8]]))
@@ -230,11 +197,4 @@ def grow_wood(grove, clumps, known_trees):
     limbs, lost = growth.confine(limbs, clumps[held, :3], np.array([id(trees[int(k)]) for k in clumps[held, 8]]))
     kept[held[lost]] = False
     assert not growth.strays(limbs), "some wood is further out than its plant may go"
-    # What was traced in a photograph is still as it was traced, but for the very tip
-    for tree in known_trees.values():
-        its = np.vstack([a + (b - a) * np.linspace(0, 1, 24)[:, None] for a, b, *_, whose in limbs if whose is tree])
-        line = growth.traced(tree["foot"], tree["known"])
-        off = cKDTree(its).query(line[line[:, 2] < tree["foot"][2] + 0.96 * tree["H"]])[0].max()
-        print("the", tree["name"], "at", (round(float(tree["x"]), 1), round(float(tree["y"]), 1)), "is as it was traced to within", round(off, 2), "m")
-        assert off < 0.4, "a tree in portraits.py did not grow as it was traced"
     return limbs, clumps, kept

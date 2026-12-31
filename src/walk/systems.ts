@@ -1,6 +1,6 @@
 import { Global, R, system } from 'koota';
 import { BoomState, Following, Shot } from '../camera/traits.ts';
-import { findGrounds, limitAt } from '../land/roam.ts';
+import { limitAt } from '../land/roam.ts';
 import { Land } from '../land/traits.ts';
 import { Painting } from '../painting/traits.ts';
 import { placeCharacter } from '../physics/context.ts';
@@ -24,10 +24,7 @@ export const trackWalk = system((world) => {
     .query(Transform, R(Character), Global(Walk), R(Global(Land, Physics)), IsPlayer)
     .each((transform, body, walk, land, physics) => {
       const { $0: x, $1: y, $2: z } = transform.position;
-      const grounds = findGrounds(x, z);
-      // Whoever cuts across the grass comes out much further along
-      const guess = grounds.isOn ? undefined : walk.along;
-      const { along, across, isLeft } = land.nearest(x, z, guess);
+      const { along, across, isLeft } = land.nearest(x, z, walk.along);
       walk.along = along;
       walk.across = across;
       const [px, pz] = land.pointAt(along);
@@ -35,11 +32,10 @@ export const trackWalk = system((world) => {
       const isBeside = land.floorHeight(px, pz) > y + BESIDE;
       walk.isOff = isBeside || across > (walk.isOff ? ON_PATH : OFF_PATH);
       const most = limitAt(along, isLeft);
-      if (across <= most || grounds.isOn) return;
-      // Back to whichever edge is nearer, that of the grounds or as far from the walk as it goes
+      if (across <= most) return;
+      // Back to as far from the walk as it goes
       const back = most / across;
-      const [toX, toZ] =
-        grounds.away < across - most ? grounds.edge : [px + (x - px) * back, pz + (z - pz) * back];
+      const [toX, toZ] = [px + (x - px) * back, pz + (z - pz) * back];
       transform.position.write([toX, y, toZ]);
       placeCharacter(physics, body, [toX, y, toZ]);
     });
@@ -59,7 +55,7 @@ export const endWalk = system((world) => {
   walkActions(world).goTo(START);
 });
 
-/** Keeps every camera out of the banks of the creek, and over the grass on them. */
+/** Keeps every camera out of the banks, and over the grass on them. */
 export const clearGround = system((world) => {
   const feet = world.queryFirst(IsPlayer)!.get(Transform)!.position[1];
   const heads = world.query(R(Head));

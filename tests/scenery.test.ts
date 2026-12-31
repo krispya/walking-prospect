@@ -2,7 +2,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { mat4, vec3 } from 'math';
-import { readPlanting } from '../src/flora/load.ts';
 import {
   faceAround,
   gatherMasses,
@@ -16,10 +15,8 @@ import {
   groundLevel,
   isDab,
   leafDabs,
-  leafletCount,
   limbSides,
   massDabs,
-  spreadOrder,
 } from '../src/frontends/webgpu/detail.ts';
 import { indexGround } from '../src/frontends/webgpu/meshes/ground.ts';
 import { buildStructures, sortByBlock } from '../src/frontends/webgpu/meshes/structures.ts';
@@ -36,12 +33,10 @@ await test('less is drawn the further off it is, and all of it without a limit',
   assert.ok(falls((away) => leafDabs(14, away)));
   assert.ok(falls(massDabs));
   assert.ok(falls((away) => clumpShare(away, 40)));
-  assert.ok(falls((away) => leafletCount(34, away, 40)));
   assert.ok(falls((away) => limbSides(away, 40)));
   assert.ok(falls((away) => -groundLevel(away, 40)));
   for (const away of near) {
     assert.equal(clumpShare(away, Infinity), 1);
-    assert.equal(leafletCount(34, away, Infinity), 34);
     assert.equal(limbSides(away, Infinity), 7);
     assert.equal(groundLevel(away, Infinity), 0);
     assert.equal(isDab(away, Infinity), false);
@@ -116,17 +111,6 @@ await test('a tree of a few large clumps keeps more of them far off', () => {
   assert.equal(clumpShare(240 / grainOf(2.7), 40), 1);
 });
 
-await test('any number of things from the first is spread over all of them', () => {
-  const order = spreadOrder(34);
-  assert.deepEqual(
-    order.toSorted((a, b) => a - b),
-    Array.from({ length: 34 }, (_, i) => i)
-  );
-  const eight = order.slice(0, 8).toSorted((a, b) => a - b);
-  const gaps = eight.map((v, i) => v - (eight[i - 1] ?? 0));
-  assert.ok(Math.max(...gaps) <= 8, `gaps of ${gaps.join(', ')}`);
-});
-
 await test('the ground has no gaps at any size of square, within a block or between two', () => {
   const block = 32;
   const { indices, ranges } = indexGround(block);
@@ -161,7 +145,8 @@ await test('the ground has no gaps at any size of square, within a block or betw
 
 await test('structures keep every triangle when they are put in blocks', async () => {
   const land = await readLand();
-  const mesh = finish(buildStructures(land, readPlanting(land)));
+  const mesh = finish(buildStructures(land));
+  assert.ok(mesh.creek.moss.length > 0, 'there is no moss on the boulders');
   const sorted = sortByBlock(mesh, land.area);
   const key = (indices: Uint32Array, i: number) => indices.subarray(i, i + 3).join();
   const all = (indices: Uint32Array) =>

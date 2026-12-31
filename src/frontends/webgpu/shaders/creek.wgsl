@@ -1,4 +1,4 @@
-// Pale, water-worn chips of quartz, ochre and slate. Give each a dark seat
+// Water-worn chips of quartz, granite and brown sandstone, as the ice left them. Give each a dark seat
 // in the grit and an off-centre plane facing the sun, even below the surface.
 // Laid in rows that run the way of `turn`, a cosine and a sine, for no two sizes to line up.
 fn peaGravel(p: vec2f, size: f32, turn: vec2f, footprint: f32) -> vec4f {
@@ -23,8 +23,8 @@ fn peaGravel(p: vec2f, size: f32, turn: vec2f, footprint: f32) -> vec4f {
   let aa = 0.03 + pixel * 0.29;
   let face = there * (1.0 - smoothstep(edge - aa, edge + aa, dist));
   let seat = there * (1.0 - smoothstep(edge - aa, edge + aa + 0.09, dist));
-  let pebble = mix(srgb(0.26, 0.275, 0.30), srgb(0.78, 0.75, 0.695), seed);
-  let tint = mix(pebble, pebble * vec3f(1.14, 0.86, 0.64), smoothstep(0.57, 0.99, fleck));
+  let pebble = mix(srgb(0.22, 0.225, 0.225), srgb(0.64, 0.625, 0.59), seed);
+  let tint = mix(pebble, pebble * vec3f(1.08, 0.86, 0.70), smoothstep(0.57, 0.99, fleck));
   let sun = normalize(frame.sun.xz);
   let lit = 0.50 + 0.63 * smoothstep(-0.10, 0.20, dot(offset, vec2f(turn.x * sun.x - turn.y * sun.y, turn.y * sun.x + turn.x * sun.y)) + 0.18 * worn);
   return vec4f(tint * (0.23 + 0.77 * face) * lit * (0.75 + 0.49 * worn), seat * (1.0 - smoothstep(0.29, 0.72, pixel)));
@@ -34,7 +34,7 @@ fn gravelAt(p: vec2f, footprint: f32) -> vec3f {
   let bars = cloudy(p * vec2f(0.55, 0.92));
   let q = p + 0.15 * vec2f(noise(p * 1.8), noise(p * 1.4 + 29.0))
     + 0.046 * vec2f(noise(p * 10.7), noise(p * 9.3 + 18.0));
-  let sand = mix(srgb(0.385, 0.325, 0.26), srgb(0.715, 0.63, 0.51), bars);
+  let sand = mix(srgb(0.27, 0.225, 0.165), srgb(0.47, 0.41, 0.32), bars);
   let rubble = 0.74 * stones(q, 0.37, 0.78, footprint);
   var color = sand * (0.76 + 0.35 * noise(p * 9.0) + rubble);
   let fine = peaGravel(q + 5.8, 0.042, vec2f(0.8253, 0.5646), footprint);
@@ -45,13 +45,13 @@ fn gravelAt(p: vec2f, footprint: f32) -> vec3f {
   return mix(color, coarse.rgb, coarse.a * (0.29 + 0.69 * scatter));
 }
 
-// Water darkens the roots of the moss. Warm yellow-green tips catch light on the exposed faces.
+// Water darkens the roots of the moss. Its tips are a lighter, yellower green.
 fn wetMoss(p: vec3f, high: f32, normal: vec3f, mark: f32, footprint: f32) -> vec4f {
   if (mark < 0.5 || footprint >= 0.25 || high > 0.32) { return vec4f(0.0); }
   // Lasting shelter from the canopy and north-facing stone. Today's passing
   // shadows change the light on a patch, never the shape of the patch itself.
   let canopy = textureSampleLevel(damps, smoothly, mapUv(p.xz), 0.0).g;
-  let shelter = saturate(0.14 + 0.84 * canopy - 0.33 * normal.z - 0.12 * normal.y);
+  let shelter = saturate(0.24 + 0.84 * canopy - 0.33 * normal.z - 0.06 * normal.y);
   let q = p + fract(2.0 * mark) * 37.0;
   let carpet = 0.65 * noise3(q * 4.2) + 0.35 * noise3(q * 11.5 + 8.0);
   let nap = noise3(q * 49.0);
@@ -120,7 +120,7 @@ struct Stream {
   foam: f32,
 };
 
-fn creekAt(p: vec3f, mark: vec2f, eye: vec3f, footprint: f32) -> Stream {
+fn creekAt(p: vec3f, normal: vec3f, mark: vec2f, eye: vec3f, footprint: f32) -> Stream {
   let size = vec2f(textureDimensions(eddies));
   let uv = vec2f(mark.y * CURRENT_SCALE / size.x, mark.x);
   let current = textureSampleLevel(eddies, smoothly, uv, 0.0);
@@ -155,15 +155,15 @@ fn creekAt(p: vec3f, mark: vec2f, eye: vec3f, footprint: f32) -> Stream {
     flash = fine * ridge * (0.036 + current.b * 0.61);
   }
 
-  // A fixed bed seen through a moving lens. Little pools of jade between warm gravel shelves.
+  // A fixed bed seen through a moving lens. It is the color of weak tea over gravel and silt.
   let gravel = cloudy(p.xz * 1.65);
   let shelf = 0.16 * smoothstep(0.4, 0.85, gravel) + 0.035 * noise(p.xz * 14.0);
   let depth = p.y - groundAt(p.xz);
   let covered = smoothstep(-0.025, 0.025, depth);
   let bottom = p.xz - (eye.xz * 0.59 + slope * 1.65) * depth;
   let deep = 1.0 - exp(-max(depth - shelf * 0.43, depth * 0.62) * 4.4);
-  let pool = mix(srgb(0.11, 0.27, 0.28), srgb(0.24, 0.44, 0.395), noise(p.xz * 0.63));
-  let bed = gravelAt(bottom, footprint) * mix(vec3f(0.79, 0.71, 0.65), vec3f(0.62, 0.80, 0.74), covered);
+  let pool = mix(srgb(0.15, 0.155, 0.105), srgb(0.29, 0.285, 0.19), noise(p.xz * 0.63));
+  let bed = gravelAt(bottom, footprint) * mix(vec3f(0.79, 0.74, 0.68), vec3f(0.70, 0.70, 0.56), covered);
   var color = mix(bed, pool, saturate(deep)) * (1.0 - 0.64 * current.a);
   color *= 0.82 + covered * (0.19 * wash + 0.29 * smoothstep(0.49, 0.60, broken));
 
@@ -177,15 +177,49 @@ fn creekAt(p: vec3f, mark: vec2f, eye: vec3f, footprint: f32) -> Stream {
     let shallow = covered * (1.0 - smoothstep(0.07, 0.29, depth));
     let still = max(pocket.a, current.a * 0.58) * (1.0 - current.b);
     mat = smoothstep(0.70, 0.88, weed + 0.19 * still + 0.13 * tendrils) * shallow;
-    let strands = mix(srgb(0.115, 0.23, 0.12), srgb(0.31, 0.39, 0.17), tendrils);
+    let strands = mix(srgb(0.115, 0.20, 0.09), srgb(0.29, 0.35, 0.15), tendrils);
     color = mix(color, strands, mat * 0.72);
   }
 
   // A little pale water over the stones. The individual bubbles are drawn over it.
   let glint = smoothstep(0.80, 0.88, broken) * near * covered;
-  let foam = (flash + (0.05 + 0.14 * smoothstep(0.37, 0.83, chop)) * current.b) * near * covered;
-  color = mix(color, srgb(0.61, 0.79, 0.79), glint * 0.34);
-  color = mix(color, srgb(0.68, 0.81, 0.80), foam);
-  let gloss = covered * (1.0 - 0.70 * mat) * (0.48 + 0.38 * deep) * (1.0 - foam) * (1.0 - 0.52 * current.a);
+  var foam = (flash + (0.05 + 0.14 * smoothstep(0.37, 0.83, chop)) * current.b) * near * covered;
+  color = mix(color, srgb(0.66, 0.72, 0.72), glint * 0.34);
+  color = mix(color, srgb(0.74, 0.79, 0.79), foam);
+  // Where it goes down over the rocks it is white, in strands that hang apart and close again
+  let falls = smoothstep(0.03, 0.30, 1.0 - normal.y);
+  if (falls > 0.0) {
+    let down = channel - vec2f(time * 3.4, 0.0);
+    let strands = noise(vec2f(down.x * 1.1, channel.y * 9.0)) * 0.55 + noise(vec2f(down.x * 2.9, channel.y * 23.0)) * 0.45;
+    let white = falls * smoothstep(0.55 - 0.32 * falls, 0.80 - 0.22 * falls, strands);
+    color = mix(color, srgb(0.86, 0.89, 0.89) * (0.72 + 0.45 * strands), white);
+    foam = max(foam, 0.55 * white);
+  }
+  let gloss = covered * (1.0 - 0.70 * mat) * (0.48 + 0.38 * deep) * (1.0 - foam) * (1.0 - 0.52 * current.a) * (1.0 - 0.6 * falls);
   return Stream(color, slope, gloss, foam);
+}
+
+/**
+ * The pool, and the still water above the falls. It is brown and green and nobody can see far into it. Wind
+ * goes over it in patches, and where there is none it has all of the far bank in it.
+ */
+fn pondAt(p: vec3f, eye: vec3f, footprint: f32) -> Stream {
+  let time = frame.camera.w;
+  let depth = p.y - groundAt(p.xz);
+  let covered = smoothstep(-0.02, 0.03, depth);
+  let near = 1.0 - smoothstep(0.05, 0.4, footprint);
+  let breeze = smoothstep(0.42, 0.66, noise(p.xz * 0.055 - vec2f(time * 0.10, time * 0.035)) * 0.7 + 0.3 * noise(p.xz * 0.21 - time * 0.06));
+  let waves = vec2f(noise(p.xz * vec2f(2.1, 3.4) - vec2f(time * 0.9, time * 0.35)), noise(p.xz * vec2f(3.1, 1.9) + vec2f(-time * 0.5, time * 0.6) + 19.0)) - 0.5;
+  let small = vec2f(noise(p.xz * 7.7 - time * vec2f(1.5, 0.7)), noise(p.xz * 8.9 + time * vec2f(-1.1, 1.0) + 7.0)) - 0.5;
+  let slope = (waves * 0.055 + small * 0.05 * near) * mix(0.25, 1.0, breeze);
+  // The bottom shows for a step or so out from the edge
+  let bottom = p.xz - eye.xz * 0.55 * depth;
+  let silt = mix(srgb(0.24, 0.205, 0.14), srgb(0.41, 0.36, 0.245), cloudy(bottom * 1.7)) * (1.0 + 0.25 * stones(bottom, 0.11, 0.25, footprint));
+  let murk = mix(srgb(0.255, 0.245, 0.15), srgb(0.345, 0.325, 0.205), noise(p.xz * 0.11 + 3.0));
+  var color = mix(silt * vec3f(0.80, 0.80, 0.62), murk, 1.0 - exp(-max(depth, 0.0) * 3.6));
+  // Pollen, petals and bud scales that the wind has pushed in under the bank
+  let lee = smoothstep(0.42, 0.10, depth) * smoothstep(0.55, 0.70, cloudy(p.xz * vec2f(0.8, 1.3) + 23.0));
+  let scum = lee * smoothstep(0.50, 0.62, noise(p.xz * 26.0) * 0.5 + 0.5 * noise(p.xz * 9.0 + waves));
+  color = mix(color, srgb(0.56, 0.54, 0.34), 0.55 * scum * (1.0 - smoothstep(0.02, 0.10, footprint)));
+  return Stream(color, slope, covered * (1.0 - 0.6 * scum) * 0.94, 0.0);
 }

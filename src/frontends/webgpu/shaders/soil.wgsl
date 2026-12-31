@@ -1,5 +1,5 @@
 // What the ground gives back of the light that falls on it: its color, and how much of the sun gets
-// down to it past the trees and the houses. Drawn once from above, a pixel for every metre, and then
+// down to it past the trees. Drawn once from above, a pixel for every metre, and then
 // spread wider and wider. See soil.ts, and offGround for how it is read.
 
 @vertex

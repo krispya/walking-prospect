@@ -55,7 +55,7 @@ async function start() {
   const whole = loadWhole(read, land, breathe);
   const sources: Sources = { survey, land, whole, child, read, breathe };
 
-  // The address can start the walk further along, as in ?at=585 for so many metres, where there is
+  // The address can start the walk further along, as in ?at=98 for so many metres, where there is
   // nothing to stand on yet. So can a walk that goes on.
   const at = from?.along ?? params.get('at');
   const [renderer, physics, ground] = await Promise.all([

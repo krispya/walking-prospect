@@ -1,9 +1,15 @@
 /** How many widths of leaf there are sprigs of, and how many different ones of each. */
 export const WIDTHS = 16;
 export const SPRIGS = 2;
+/**
+ * Leaves that are more than a width: those of an oak, of a maple, those that are made up of leaflets, a frond
+ * of a fern, and flowers in a bunch. Where a plant has one of these for the width of its leaves, it is
+ * drawn from the sprigs that come after the rest.
+ */
+export const SHAPES = ['lobed', 'star', 'compound', 'frond', 'cluster'] as const;
 /** How many different clumps of grass there are pictures of, after the sprigs. */
 export const TUFTS = 4;
-const LAYERS = WIDTHS * SPRIGS + TUFTS;
+const LAYERS = (WIDTHS + SHAPES.length) * SPRIGS + TUFTS;
 
 /** Makes room for the sprigs that leaves are cut out by and the clumps of grass. */
 export const createSprigs = (device: GPUDevice, size: number) =>

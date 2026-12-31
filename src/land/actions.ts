@@ -3,20 +3,25 @@ import type { Vec3 } from 'math';
 import { BlocksView, BoxCollider, MeshCollider } from '../physics/traits.ts';
 import { Transform } from '../spatial/traits.ts';
 import type { Spells } from '../stream/breather.ts';
-import { findOpening, WALLS, type LandMap, type WholeLand } from './load.ts';
-import { createWayBack, markWithin, soundCreek, traceShore } from './roam.ts';
+import { findOpening, type LandMap, type WholeLand } from './load.ts';
+import { createWayBack, markWithin, soundWater, traceShore } from './roam.ts';
 import { Homeward, IsEdge, Land } from './traits.ts';
 
 /** How far past where anyone can go there is still something to stand on, and to bump into. */
 const MARGIN = 4;
-const FENCE_HEIGHT = 1.85;
 const RAIL_HEIGHT = 1.2;
 /** How high whatever keeps a child out of the water goes, and how far down into it. */
 const SHORE_HEIGHT = 1.5;
 /** How far down it is from any bridge to the ground, at the most. */
 const UNDER_BRIDGE = 8;
-/** Half as wide and half as high as a hydrant. */
-const HYDRANT: Vec3 = [0.12, 0.38, 0.12];
+/** A boulder lower than this is stepped over, and how much of its width is in the way of the others. */
+const LOW_BOULDER = 0.42;
+const STOUT = 0.42;
+/** Where along a bench there is something in the way, from the middle of it, and how far round each. */
+const BENCH = { at: [-0.65, 0, 0.65], radius: 0.34 };
+const BASKET = 0.32;
+/** How high a log is to whoever would climb over it. */
+const LOG_HEIGHT = 0.7;
 /** How far in from where the ground stops nobody gets any further, and how high and deep that goes. */
 const EDGE = 1;
 const EDGE_HEIGHT = 60;
@@ -79,15 +84,29 @@ function layGround(
 const ROWS = 60;
 const THINGS = 150;
 
+/** What was put or left by the way that is about as wide as it is deep: where each is, and how far out it goes. */
+export function listObstacles({ benches, baskets, boulders, stumps }: LandMap) {
+  return [
+    ...boulders
+      .filter(([, , , , height]) => height >= LOW_BOULDER)
+      .map(([x, , z, across]) => [x, z, across * STOUT]),
+    ...benches.flatMap(([x, , z, turn]) =>
+      BENCH.at.map((s) => [x + Math.sin(turn) * s, z + Math.cos(turn) * s, BENCH.radius])
+    ),
+    ...baskets.map(([x, , z]) => [x, z, BASKET]),
+    ...stumps.map(([x, , z, radius]) => [x, z, radius]),
+  ] as [x: number, z: number, radius: number][];
+}
+
 /**
  * Lays the rest of the ground, and puts whatever near the walk a body cannot go through on it. Somebody
- * is walking already, so it goes a little at a time, with a frame between one yield and the next. The `posts` are
- * whatever else stands on it that is round and in the way, and how far out each goes.
+ * is walking already, so it goes a little at a time, with a frame between one yield and the next. The `trunks` are
+ * those of the trees on it, and how far out each goes.
  */
 export function* settle(
   world: World,
   land: WholeLand,
-  posts: readonly [x: number, z: number, radius: number][]
+  trunks: readonly [x: number, z: number, radius: number][]
 ): Spells<void> {
   const { area } = land;
   const within = yield* markWithin(land, MARGIN);
@@ -101,11 +120,11 @@ export function* settle(
   }
 
   const solid = createSolid();
-  // What a camera can look over is kept apart from what it cannot
-  const high = createSolid();
   const isNear = (x: number, z: number) =>
     within[Math.round(z - area.north) * area.columns + Math.round(x - area.west)]! > 0;
   const walls: [Vec3, Vec3][] = [];
+  // Nobody sees much from the wrong side of the rails of a bridge
+  const rails = createSolid();
   for (const { points, width } of land.decks) {
     for (let i = 0; i < points.length - 1; i++) {
       const [a, b] = [points[i]!, points[i + 1]!];
@@ -117,7 +136,7 @@ export function* settle(
       solid.triangle(edge(a, -1), edge(b, 1), edge(b, -1));
       for (const side of [-1, 1]) {
         const [from, to] = [edge(a, side), edge(b, side)];
-        solid.wall(from, to, RAIL_HEIGHT);
+        rails.wall(from, to, RAIL_HEIGHT);
         // Nobody gets in under a bridge
         solid.wall(from, to, -UNDER_BRIDGE);
         walls.push([from, to]);
@@ -125,40 +144,37 @@ export function* settle(
     }
   }
   for (const { kind, points } of land.fences) {
-    const [side, height] = kind === 'rail' ? [solid, RAIL_HEIGHT] : [high, FENCE_HEIGHT];
+    // The cables are out where nobody gets to
+    if (kind === 'cable') continue;
     for (let i = 0; i < points.length - 1; i++) {
-      side.wall(points[i]!, points[i + 1]!, height);
+      solid.wall(points[i]!, points[i + 1]!, RAIL_HEIGHT);
       walls.push([points[i]!, points[i + 1]!]);
     }
   }
-  for (const { kind, corners } of land.houses) {
-    if (!WALLS.has(kind)) continue;
-    const [a, b, c] = corners;
-    if (!isNear(a[0], a[2])) continue;
-    high.triangle(a, b, c);
-    walls.push([a, b], [b, c]);
+  for (const [ax, ay, az, bx, by, bz] of land.logs) {
+    if (!isNear(ax, az)) continue;
+    const [a, b]: Vec3[] = [
+      [ax, ay - LOG_HEIGHT / 2, az],
+      [bx, by - LOG_HEIGHT / 2, bz],
+    ];
+    solid.wall(a!, b!, LOG_HEIGHT);
+    walls.push([a!, b!]);
   }
   yield;
-  const depths = soundCreek(land);
+  const depths = soundWater(land);
+  // The boards are so low that what keeps a child out of the water would stand up through them
+  const isUnderDeck = ([x, , z]: Vec3) => land.floorHeight(x, z) > land.groundHeight(x, z) + 0.05;
   for (const [a, b] of yield* traceShore(land, depths)) {
-    if (!isNear(a[0], a[2])) continue;
+    if (!isNear(a[0], a[2]) || isUnderDeck(a) || isUnderDeck(b)) continue;
     const deep = (p: Vec3): Vec3 => [p[0], p[1] - SHORE_HEIGHT, p[2]];
     solid.wall(deep(a), deep(b), SHORE_HEIGHT * 2);
   }
   yield;
   world.spawn(MeshCollider(solid.build()));
+  world.spawn(BlocksView, MeshCollider(rails.build()));
   yield;
-  world.spawn(BlocksView, MeshCollider(high.build()));
-  yield;
-
-  for (const [x, z] of land.hydrants) {
-    world.spawn(
-      Transform({ position: [x, land.groundHeight(x, z) + HYDRANT[1], z] }),
-      BoxCollider({ halfExtents: HYDRANT })
-    );
-  }
   // Some trees lean over the path, and what the lidar took for the middle of one is in the way
-  const standing = posts.filter(
+  const standing = [...trunks, ...listObstacles(land)].filter(
     ([x, z, radius]) => isNear(x, z) && land.nearest(x, z).across >= 1.2 + radius
   );
   for (const [n, [x, z, radius]] of standing.entries()) {

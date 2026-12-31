@@ -17,7 +17,6 @@ import { createColliders, updateDynamics } from './physics/systems.ts';
 import { turnBody, updateGait, updateHead, updateLook, updateMovement } from './player/systems.ts';
 import { updateWorldMatrices } from './spatial/systems.ts';
 import { updateTime } from './time/systems.ts';
-import { driveCars, keepOffCars, placeCars, sendCars } from './traffic/systems.ts';
 import { clearGround, endWalk, trackWalk } from './walk/systems.ts';
 import { updateSunshine } from './weather/systems.ts';
 
@@ -27,12 +26,8 @@ const steps = [
   watchControls,
   stroll,
   updateLook,
-  sendCars,
-  driveCars,
-  placeCars,
   updateMovement,
   updateDynamics,
-  keepOffCars,
   updatePainting,
   updateSunshine,
   trackWalk,

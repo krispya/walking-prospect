@@ -1,12 +1,14 @@
-"""Fetches the public surveys of the walk: lidar, aerial photographs, the street map and plant sightings.
+"""Fetches the public surveys of the walk: lidar, aerial photographs, the street map and the census of the trees.
 
-Everything is in metres on a plane round ORIGIN, with x to the east and y to the north.
+Everything is in meters on a plane round ORIGIN, with x to the east and y to the north.
 
-- Lidar: USGS 3D Elevation Program, Alameda County 2021. Public domain.
-- Photographs: USDA National Agriculture Imagery Program, by way of the USGS and the Planetary Computer.
-  Public domain.
+- Lidar: NOAA and the City of New York, topobathymetric survey of 2017, flown from May to July with the
+  leaves out. Public domain.
+- Photographs: New York State, spring of 2024, before the leaves were. Public.
 - Map: OpenStreetMap contributors, under the Open Database License.
-- Plants: sightings from iNaturalist, used only to tell which kinds grow where.
+- Trees: census.json, put together by hand from the tree map of the Prospect Park Alliance and the Forestry
+  Tree Points of NYC Parks, both as they stood on 30 December 2026: what each tree is, where, and how many
+  centimeters thick at the height of a chest. A stump is one that they have down as removed in 2025 or 2026.
 """
 
 import io
@@ -20,22 +22,21 @@ from urllib.request import Request, urlopen
 
 import laspy
 import numpy as np
+from pyproj import Transformer
 
-CACHE = Path(__file__).resolve().parents[2] / "node_modules/.cache/land"
-LIDAR = "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_AlamedaCo_3_2021/"
-PHOTOS = "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage?"
-# May 29, 2016: what grass there was had gone to straw, and the bare ground shows best between it
-DRY_PHOTO = "https://planetarycomputer.microsoft.com/api/data/v1/item/bbox/{}/{}x{}.png?"
-DRY_FLIGHT = "ca_m_3712118_se_10_.6_20160529_20161004"
-MAP = "https://api.openstreetmap.org/api/0.6/map?bbox=-121.780,37.667,-121.761,37.678"
-PLANTS = "https://api.inaturalist.org/v1/observations?"
+HERE = Path(__file__).resolve().parent
+CACHE = HERE.parents[1] / "node_modules/.cache/land"
+LIDAR = "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/entwine/geoid18/9306/"
+PHOTOS = "https://orthos.its.ny.gov/arcgis/rest/services/wms/{}/MapServer/export?"
+MAP = "https://api.openstreetmap.org/api/0.6/map?bbox=-73.9756,40.6594,-73.9676,40.6652"
 
-ORIGIN = (37.6725, -121.7690)
+# On the south shore of the Upper Pool in Prospect Park, Brooklyn
+ORIGIN = (40.6624, -73.9714)
 RADIUS = 6378137.0
 SCALE = math.cos(math.radians(ORIGIN[0]))
 # West, east, south and north
-AREA = (-560, 290, -230, 300)
-PHOTO = (-600, 330, -260, 330)
+AREA = (-300, 260, -290, 260)
+PHOTO = (-340, 300, -330, 300)
 
 
 def mercator(lat, lon):
@@ -48,14 +49,6 @@ X0, Y0 = mercator(*ORIGIN)
 def local(lat, lon):
     x, y = mercator(lat, lon)
     return (x - X0) * SCALE, (y - Y0) * SCALE
-
-
-def lon_at(x):
-    return math.degrees((X0 + x) / RADIUS)
-
-
-def lat_at(y):
-    return math.degrees(2 * math.atan(math.exp((Y0 + y) / RADIUS)) - math.pi / 2)
 
 
 def get(url):
@@ -82,15 +75,18 @@ def lidar():
     if path.exists():
         return np.load(path, mmap_mode="r")
     west, east, south, north = AREA
-    box = (X0 + west / SCALE, Y0 + south / SCALE, X0 + east / SCALE, Y0 + north / SCALE)
+    # It is laid out in the squares of UTM, which lie a little askew to these
+    out, back = (Transformer.from_crs(a, b, always_xy=True) for a, b in ((3857, 26918), (26918, 3857)))
+    corners = np.array([out.transform(X0 + x / SCALE, Y0 + y / SCALE) for x in (west, east) for y in (south, north)])
+    low, high = corners.min(0), corners.max(0)
     bounds = json.loads(get(LIDAR + "ept.json"))["bounds"]
     size = bounds[3] - bounds[0]
 
     def over(key):
         depth, x, y, _ = map(int, key.split("-"))
         s = size / 2**depth
-        left, low = bounds[0] + x * s, bounds[1] + y * s
-        return left < box[2] and left + s > box[0] and low < box[3] and low + s > box[1]
+        a, b = bounds[0] + x * s, bounds[1] + y * s
+        return a < high[0] and a + s > low[0] and b < high[1] and b + s > low[1]
 
     todo, tiles = ["0-0-0-0"], []
     while todo:
@@ -101,9 +97,12 @@ def lidar():
     def load(key):
         p = laspy.read(io.BytesIO(get(f"{LIDAR}ept-data/{key}.laz")))
         x, y = np.array(p.x), np.array(p.y)
-        m = (x > box[0]) & (x < box[2]) & (y > box[1]) & (y < box[3])
-        columns = ((x - X0) * SCALE, (y - Y0) * SCALE, np.array(p.z), p.classification, p.return_number, p.number_of_returns)
-        return np.stack([np.asarray(c)[m] for c in columns], 1).astype(np.float32)
+        near = (x > low[0]) & (x < high[0]) & (y > low[1]) & (y < high[1])
+        x, y = back.transform(x[near], y[near])
+        x, y = (np.asarray(x) - X0) * SCALE, (np.asarray(y) - Y0) * SCALE
+        inside = (x > west) & (x < east) & (y > south) & (y < north)
+        columns = (np.asarray(v)[near][inside] for v in (p.z, p.classification, p.return_number, p.number_of_returns))
+        return np.stack([x[inside], y[inside], *columns], 1).astype(np.float32)
 
     with ThreadPoolExecutor(12) as pool:
         points = np.concatenate(list(pool.map(load, tiles)))
@@ -112,23 +111,13 @@ def lidar():
     return points
 
 
-def photo(name, bands):
-    """An aerial photograph over PHOTO, half a metre to a pixel."""
+def photo(name):
+    """An aerial photograph over PHOTO, a quarter of a meter to a pixel. Of `2024_cir` the first band is the near infrared."""
     west, east, south, north = PHOTO
     query = dict(
         bbox=",".join(map(str, (X0 + west / SCALE, Y0 + south / SCALE, X0 + east / SCALE, Y0 + north / SCALE))),
-        bboxSR=3857, imageSR=3857, size=f"{(east - west) * 2},{(north - south) * 2}", f="image",
-        interpolation="RSP_CubicConvolution", bandIds=bands, format="png")
-    return cached(f"{name}.png", lambda: get(PHOTOS + urlencode(query)))
-
-
-def dry_photo(name, bands):
-    """The same from a day at the end of spring, for the grass."""
-    west, east, south, north = PHOTO
-    corners = [f(v / SCALE) for v, f in ((west, lon_at), (south, lat_at), (east, lon_at), (north, lat_at))]
-    url = DRY_PHOTO.format(",".join(map(str, corners)), (east - west) * 2, (north - south) * 2)
-    query = dict(collection="naip", item=DRY_FLIGHT, assets="image", asset_bidx=f"image|{bands}")
-    return cached(f"{name}.png", lambda: get(url + urlencode(query)))
+        bboxSR=3857, imageSR=3857, size=f"{(east - west) * 4},{(north - south) * 4}", format="jpg", f="image")
+    return cached(f"{name}.jpg", lambda: get(PHOTOS.format(name) + urlencode(query)))
 
 
 def ways():
@@ -142,9 +131,6 @@ def ways():
     return out
 
 
-def sightings():
-    """Trees and shrubs somebody has stood by and named, as the genus and species and where."""
-    query = dict(swlat=37.6700, swlng=-121.7755, nelat=37.6755, nelng=-121.7655, iconic_taxa="Plantae",
-                 per_page=200, verifiable="true", geoprivacy="open", acc_below=25)
-    found = json.loads(cached("plants.json", lambda: get(PLANTS + urlencode(query))).read_text())
-    return [(o["taxon"]["name"], local(*map(float, o["location"].split(",")))) for o in found["results"] if o.get("taxon")]
+def census():
+    """Every tree that has been counted: its kind, how thick its trunk is in centimeters, and where it stands."""
+    return json.loads((HERE / "census.json").read_text())

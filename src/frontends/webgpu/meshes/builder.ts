@@ -4,35 +4,20 @@ import { VERTEX_FLOATS } from '../gpu.ts';
 /** What a surface is made of, for the scene shader to pick its colors by. */
 export const KINDS = [
   'ground',
+  // The stream, and what stands still
   'water',
-  'stucco',
-  'roof',
-  'flatRoof',
-  'trim',
-  'fence',
-  'tank',
+  'pond',
+  // Planks and poles of the bridge, black steel, the wire of the fences and the slats of a bench
   'timber',
   'steel',
-  'road',
-  'concrete',
-  'paint',
-  'palm',
-  // Of cars
-  'bodywork',
-  'pane',
-  'rubber',
-  'rim',
-  'headlamp',
-  'taillamp',
-  'plate',
-  // Of front yards: wood under a dark stain, the leaves of agaves, brick, and what is under the leaves of a hedge
-  'stain',
-  'blade',
-  'brick',
-  'hedge',
-  // The hydrant. Its shares are its materials, and its numbers how open it is.
-  'castIron',
+  'mesh',
+  'slat',
+  // The bag in a waste basket
+  'liner',
   'rock',
+  // Trees that lie where they fell, and where a saw went through one
+  'bark',
+  'sawn',
 ] as const;
 export type Kind = (typeof KINDS)[number];
 

@@ -2,7 +2,7 @@ import { required, trait } from 'koota';
 import type { LandMap } from './load.ts';
 import type { WayBack } from './roam.ts';
 
-/** The real ground the walk is on: behind Sunset Park in Livermore, and up to the church. A world trait. */
+/** The real ground the walk is on: the south-west shore of the Upper Pool in Prospect Park. A world trait. */
 export const Land = trait(required<LandMap>());
 
 /**

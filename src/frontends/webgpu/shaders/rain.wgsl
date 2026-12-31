@@ -1,6 +1,5 @@
 // Rain over the finished frame, at the size of the display: falling, bursting on the ground, and
-// breaking on the child, which is what gives them a shape while the paper is still white. The low
-// sun behind it turns it to gold.
+// breaking on the child, which is what gives them a shape while the paper is still white.
 
 @group(1) @binding(0) var painted: texture_2d<f32>;
 @group(1) @binding(1) var surfaces: texture_2d<f32>;
@@ -166,8 +165,8 @@ fn creekRingVertex(
   return ringCorner(middle, falling, strength, true, vertex);
 }
 
-// The same on the pools that stand on the paths and the road, as thick and as large. Every square of the
-// ground before the eye has a drop, and those that miss the water leave no ring.
+// The same on what stands still: the pool, and the puddles on the paths, as thick and as large. Every square
+// of the ground before the eye has a drop, and those that miss the water leave no ring.
 @vertex
 fn poolRingVertex(@builtin(instance_index) square: u32, @builtin(vertex_index) vertex: u32) -> RingOut {
   let ahead = facing().xz * f32(RING_SIDE) * RING_SQUARE * 0.45;
@@ -177,9 +176,21 @@ fn poolRingVertex(@builtin(instance_index) square: u32, @builtin(vertex_index) v
   let falling = fallingAt(own, u32(own * 16777216.0));
   let at = (vec2f(cell) + vec2f(hash1(falling.seed), hash1(falling.seed + 1u))) * RING_SQUARE;
   if (dot(at - frame.camera.xz, facing().xz) < -0.5) { return noRing(); }
-  let cover = fromEdge(textureSampleLevel(covers, smoothly, mapUv(at), 0.0)).xyz;
+  let edges = fromEdge(textureSampleLevel(covers, smoothly, mapUv(at), 0.0));
+  let cover = edges.xyz;
+  let ground = groundAt(at);
+  if (edges.w > 0.0) {
+    let level = creekLevel(at);
+    for (var i = 0; i < MANY_PONDS; i++) {
+      if (abs(level - PONDS[i]) > 0.05 || ground > PONDS[i] - 0.01) { continue; }
+      let there = vec3f(at.x, PONDS[i], at.y);
+      let strong = ringStrength(there, own);
+      if (strong <= 0.0) { return noRing(); }
+      return ringCorner(there, falling, strong, true, vertex);
+    }
+  }
   if (max(cover.x, max(cover.y, cover.z)) < -0.45) { return noRing(); }
-  let middle = vec3f(at.x, groundAt(at), at.y);
+  let middle = vec3f(at.x, ground, at.y);
   let strength = ringStrength(middle, own);
   if (strength <= 0.0 || poolAt(cover, cloudy(at * BROAD), cloudy(at * MID + 57.0)) < 0.4) { return noRing(); }
   return ringCorner(middle, falling, strength, false, vertex);
@@ -190,7 +201,7 @@ fn waterUnder(pixel: vec2i, eye: vec4f, away: f32) -> f32 {
   let surface = textureLoad(surfaces, pixel, 0);
   if (eye.w > 0.5) { return step(abs(surface.z - CREEK_ID), 0.06); }
   // A pool is as smooth as a mirror, and what is damp round it is not. What is seen has to be as low as
-  // the water, for a car shines as well.
+  // the water, for wet steel shines as well.
   let gloss = textureLoad(glosses, pixel, 0).rg;
   let high = eye.y * (1.0 - surface.w / away);
   return smoothstep(0.42, 0.62, gloss.r) * step(0.5, gloss.g) * step(abs(high), 0.07);
@@ -252,7 +263,7 @@ fn ringFragment(in: RingOut) -> @location(0) vec4f {
   }
   // It throws back more of the light the more it leans away, and lets one see into it where it leans
   // toward the eye. High enough up there is only sky.
-  let sky = develop(mix(clearSky(ray) + sunburst(ray), vec3f(0.50, 0.47, 0.58), 0.45));
+  let sky = develop((clearSky(ray) + sunburst(ray)) * 0.86);
   let light = mix(shown * 1.5, sky, smoothstep(0.18, 0.55, ray.y));
   let more = mirrored(dot(n, toEye)) - square;
   // Each crest gathers light on the bottom, and each trough spreads it. The far side shows the most of it.
@@ -294,7 +305,7 @@ fn dropFragment(in: DropOut) -> @location(0) vec4f {
     * (1.0 - in.stroke.y * in.stroke.y * 0.6);
   // Blue pencil on white paper, and light scratched out of the paint
   let onPaper = smoothstep(0.55, 0.85, luminance(below)) * (1.0 - smoothstep(0.55, 0.95, frame.painting.y));
-  let shining = mix(vec3f(0.62, 0.70, 0.84), vec3f(1.0, 0.88, 0.62), saturate(in.light.y * 1.3));
+  let shining = mix(vec3f(0.70, 0.76, 0.82), vec3f(0.94, 0.95, 0.94), saturate(in.light.y * 1.3));
   let color = mix(shining, vec3f(0.43, 0.51, 0.64), onPaper);
   let strength = in.light.x * mix(mix(0.50, 1.10, in.light.y), 0.8, onPaper);
   return vec4f(color, saturate(strength * taper));

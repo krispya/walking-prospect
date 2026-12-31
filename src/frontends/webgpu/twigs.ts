@@ -29,8 +29,8 @@ const REACH = 1.6;
 const GIRTH_STEPS = 4000;
 /** The radius of a stem that a bush stands on, and of one further up it. No twig of a tree has just these. */
 export const BUSH_STEMS = [0.013, 0.00625].map((radius) => Math.round(radius * GIRTH_STEPS));
-/** What has no wood in the survey, but for a stem or two right under it, and what is too thick to see into. */
-const isBush = (kind: number) => !['hedge', 'weeds', 'cypress'].includes(SPECIES[kind]!);
+/** What stands on stems of its own where the survey has no wood for it. Leaves on the water and ivy on the ground do not. */
+const isBush = (kind: number) => !['ivy', 'spatterdock', 'flag', 'fern'].includes(SPECIES[kind]!);
 
 /** How many clumps are joined between one breath and the next. */
 const AT_ONCE = 64;

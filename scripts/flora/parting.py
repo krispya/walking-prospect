@@ -4,8 +4,9 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 import wood as growth
+from crowns import brush
 from grid import cells
-from species import BUSHES
+from species import BUSHES, HERBS
 
 
 def part_under(grove, clumps):
@@ -18,7 +19,7 @@ def part_under(grove, clumps):
         if b - a < 24:
             continue
         tree = trees[int(clumps[a, 8])]
-        if tree.get("planted") or "gum" in tree:
+        if tree.get("planted"):
             continue
         own = growth.split(clumps[a:b, :3], clumps[a:b, 9], clumps[a, 7], tree["name"], tree["H"])
         rest = a + np.flatnonzero(~own)
@@ -33,17 +34,13 @@ def part_under(grove, clumps):
             its = rest[parts == k]
             cx, cy = clumps[its, :2].mean(0)
             H, rr, cc = float(np.percentile(clumps[its, 9], 96)) + 0.3, *cells(cx, cy)
-            # A few leaves in the air are no plant, and what is all at one height is the edge of a roof
-            flat_ = np.ptp(np.percentile(clumps[its, 9], (10, 90))) < 0.35 * clumps[a, 7] and len(its) > 9 and H > 2.2
-            if flat_ or len(its) < 5 and clumps[its, 9].min() > 1.1:
+            # A few leaves in the air are no plant
+            if len(its) < 5 and clumps[its, 9].min() > 1.1:
                 clumps[its, 8] = 0
                 continue
-            if land.wild[rr, cc] or land.park[rr, cc]:
-                name = "willow" if land.from_creek[rr, cc] < 9 else "elder" if H > 2.6 else "coyoteBrush"
-            else:
-                name = "garden" if H > 2.8 else "hedge"
+            name = brush(land, cx, cy, H)
             R = float(np.percentile(np.hypot(*(clumps[its, :2] - [cx, cy]).T), 90)) + 0.4
-            trees[newest] = dict(x=float(cx), y=float(cy), H=H, R=R, name=name, away=float(land.from_route[rr, cc]), seen=False)
+            trees[newest] = dict(x=float(cx), y=float(cy), H=H, R=R, name=name, away=float(land.from_route[rr, cc]))
             clumps[its, 8] = newest
             parted.append(newest)
             newest += 1
@@ -55,7 +52,7 @@ def join_slices(grove, clumps):
     trees = grove.trees
     slices, many = 0, np.bincount(clumps[:, 8].astype(int), minlength=max(trees) + 1)
     for k, tree in list(trees.items()):
-        if not (0 < many[k] < 90 and tree["H"] > 5.5 and tree["R"] < 0.26 * tree["H"]) or tree.get("planted") or tree.get("set") or tree["seen"] or tree["name"] in ("cypress", "sheoak", *growth.SPIRES):
+        if not (0 < many[k] < 90 and tree["H"] > 5.5 and tree["R"] < 0.26 * tree["H"]) or tree.get("planted") or tree.get("set") or tree["name"] in growth.SPIRES:
             continue
         its = np.flatnonzero(clumps[:, 8] == k)
         close = np.flatnonzero((np.abs(clumps[:, 0] - tree["x"]) < 9) & (np.abs(clumps[:, 1] - tree["y"]) < 9) & (clumps[:, 8] != k) & (many[clumps[:, 8].astype(int)] > 2 * many[k]))
@@ -73,18 +70,16 @@ def join_slices(grove, clumps):
 
 
 def root_all(grove, clumps):
-    """Of those that nobody has seen the foot of, some would come up through a street."""
+    """Of those that nobody has seen the foot of, some would come up through a path, or out of the pool."""
     trees = grove.trees
     standing, moved, nowhere = set(np.unique(clumps[:, 8]).astype(int)), 0, []
     for k in sorted(standing):
         tree = trees[k]
-        if tree.get("planted") or tree.get("set"):
-            continue
         was = tree["x"], tree["y"]
         if not grove.rooted(tree, tree["R"] + 1):
             nowhere.append(k)
         moved += was != (tree["x"], tree["y"])
-    print(moved, "trunks were over a street or a walk and went to the ground beside it, and", len(nowhere), "had none near")
+    print(moved, "trunks were over a path or the water and went to the ground beside it, and", len(nowhere), "had none near")
     return clumps[~np.isin(clumps[:, 8], nowhere)]
 
 
@@ -94,7 +89,7 @@ def part_beside(grove, clumps):
     The crowns are as the laser found them, and where two touch, some of one was taken for the other: a
     strip of low leaves far out to one side, which a bough would have to go a long way for. Of a tree,
     such leaves stand on their own if they come down near the ground, and are left out if they hang in the
-    air. A thicket is as many bushes as it takes, each on its own stems. A hedge stays as it was clipped."""
+    air. A thicket is as many bushes as it takes, each on its own stems."""
     land, trees = grove.land, grove.trees
     clumps = clumps[np.argsort(clumps[:, 8], kind="stable")]
     keep, apart, dropped = np.ones(len(clumps), bool), 0, 0
@@ -102,13 +97,13 @@ def part_beside(grove, clumps):
     while turn:
         k, its = turn.pop()
         tree = trees[k]
-        if tree["name"] in ("fanPalm", "cypress", "weeds", "hedge") or "gum" in tree:
+        if tree["name"] in HERBS:
             continue
         foot = grove.beside(np.array([tree["x"], tree["y"]]), 2.7)
         out = np.hypot(*(clumps[its, :2] - foot).T) > growth.outmost(tree["name"], tree["H"], clumps[its, 9]) + growth.HANG
         if not out.any():
             continue
-        many = tree["name"] in (*BUSHES, "buckeye", "tamarisk")
+        many = tree["name"] in BUSHES
         rest = its[out]
         parts = growth.groups(clumps[rest, :3], 1.9 * clumps[rest[0], 7])
         for part in np.unique(parts):
@@ -120,9 +115,7 @@ def part_beside(grove, clumps):
                 continue
             if many and len(group) < 5:
                 continue
-            r, c = cells(*clumps[group, :2].mean(0))
-            # Beside a cedar that is another cedar, for they were planted together
-            name = tree["name"] if many or tree["name"] == "cedar" and top > 6 else ("willow" if land.from_creek[r, c] < 9 else "elder" if top > 2.6 else "coyoteBrush") if land.wild[r, c] or land.park[r, c] else "garden" if top > 2.8 else "hedge"
+            name = tree["name"] if many else brush(land, *clumps[group, :2].mean(0), top)
             # It comes up where its leaves are thickest
             wide = float(growth.outmost(name, top, top))
             near = cKDTree(clumps[group, :2])
@@ -130,7 +123,8 @@ def part_beside(grove, clumps):
             heart = clumps[group[near.query_ball_point(clumps[thickest, :2], 0.8 * wide)]]
             new = max(trees) + 1
             trees[new] = dict(tree, x=float(heart[:, 0].mean()), y=float(heart[:, 1].mean()), H=float(np.percentile(heart[:, 9], 96)) + 0.3, R=min(tree["R"], wide), name=name)
-            trees[new].pop("set", None)
+            for own in ("set", "thick", "foot", "lean"):
+                trees[new].pop(own, None)
             if not grove.rooted(trees[new], wide):
                 del trees[new]
                 keep[group] = False

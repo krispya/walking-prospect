@@ -98,7 +98,7 @@ fn childFragment(in: ChildOut, @builtin(front_facing) isOutside: bool) -> SceneO
   }
   color *= mix(0.84, 1.12, strokes);
   // The open sky over one shoulder of whoever is looking models them, in three flat tones with a
-  // brushed edge between them. The dark one leans to violet and the light one to gold
+  // brushed edge between them. The dark one leans to violet and the light one is a little warm
   let across = normalize(cross(vec3f(0.0, 1.0, 0.0), toEye));
   let shape = dot(n, normalize(toEye * 0.55 + vec3f(0.0, 0.75, 0.0) - across * 0.62)) + (strokes - 0.5) * 0.20;
   let half = smoothstep(0.20, 0.27, shape) * smoothstep(0.16, 0.34, open);
@@ -118,10 +118,10 @@ fn childFragment(in: ChildOut, @builtin(front_facing) isOutside: bool) -> SceneO
   let around = gathered(n) * mix(0.30, 1.0, it.open);
   let over = gathered(normalize(n + vec3f(0.0, 0.8, 0.0)));
   var lit = lightWith(in.world, it, around) + color * over * fill;
-  // Where the sun lets go of a form the color burns warm, as it does at the edge of a wash
+  // Where the light lets go of a form the color is a little warmer, as it is at the edge of a wash
   let turning = dot(n, toSun) + (strokes - 0.5) * 0.16;
-  let ember = smoothstep(-0.10, 0.03, turning) * (1.0 - smoothstep(0.08, 0.30, turning));
-  lit += ember * it.sun * (color * vec3f(1.5, 0.55, 0.25) + vec3f(0.10, 0.030, 0.012)) * mix(0.5, 1.0, open);
+  let warmth = 0.45 * smoothstep(-0.10, 0.03, turning) * (1.0 - smoothstep(0.08, 0.30, turning));
+  lit += warmth * it.sun * (color * vec3f(1.5, 0.55, 0.25) + vec3f(0.10, 0.030, 0.012)) * mix(0.5, 1.0, open);
   // The low sun runs round the edges of whatever is between it and the eye
   let square = saturate(dot(n, toEye));
   let behind = smoothstep(-0.25, 0.55, dot(-toEye, toSun));

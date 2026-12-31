@@ -6,12 +6,14 @@ import { cameraActions } from '../src/camera/actions.ts';
 import { IsActive, Lens, LensState, NoiseOf, ShakenShot, Shot, View } from '../src/camera/traits.ts';
 import { MoveInput } from '../src/input/traits.ts';
 import { Land } from '../src/land/traits.ts';
+import { paintingActions } from '../src/painting/actions.ts';
 import { createPhysics } from '../src/physics/context.ts';
 import { playerActions } from '../src/player/actions.ts';
 import { Head, IsPlayer } from '../src/player/traits.ts';
 import { runSchedule } from '../src/schedule.ts';
 import { Transform } from '../src/spatial/traits.ts';
 import { walkActions } from '../src/walk/actions.ts';
+import { PLACES } from '../src/walk/config.ts';
 import { createWorld } from '../src/world.ts';
 import { readLand } from './land.ts';
 
@@ -47,7 +49,7 @@ await test('a camera is moved only by the pieces it was built with', async () =>
   }
 });
 
-await test('a camera stays on the near side of a hedge, and goes back out past it', async () => {
+await test('a camera stays on the near side of the rails of the bridge, and goes back out past them', async () => {
   const { world, run } = await walkingWorld();
   try {
     const player = world.queryFirst(IsPlayer)!;
@@ -62,17 +64,20 @@ await test('a camera stays on the near side of a hedge, and goes back out past i
       run(150);
     };
     run(1);
-    // Beside the white house, with a tall hedge on one side and the street on the other
-    walkActions(world).goTo(732);
     world.set(MoveInput, { y: 0 });
-    const ahead = world.get(Land)!.yawAt(732);
-    turn(ahead + Math.PI / 2);
-    const left = away();
-    turn(ahead - Math.PI / 2);
-    const right = away();
-    const [near, far] = [Math.min(left, right), Math.max(left, right)];
-    assert.ok(near > 0.8 && near < 3.6, `the hedge lets the camera ${near} m from the child`);
-    assert.ok(far > 3.8 && far < 4.8, `the street lets the camera ${far} m from the child`);
+    // While there is only paper it looks down from over the rails, so wait until it looks ahead
+    paintingActions(world).showStage(3);
+    const across = (along: number, side: number) => {
+      walkActions(world).goTo(along);
+      turn(world.get(Land)!.yawAt(along) + (side * Math.PI) / 2);
+      return away();
+    };
+    for (const side of [-1, 1]) {
+      const near = across(PLACES.bridge + 6, side);
+      assert.ok(near > 0.8 && near < 3, `the rails let the camera ${near} m from the child`);
+      const far = across(PLACES.junction, side);
+      assert.ok(far > 3.8 && far < 4.8, `the path lets the camera ${far} m from the child`);
+    }
   } finally {
     world.destroy();
   }

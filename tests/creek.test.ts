@@ -10,31 +10,31 @@ import { gatherMats, type Patch } from '../src/frontends/webgpu/meshes/mats.ts';
 import { CREEK_LAYOUT } from '../src/frontends/webgpu/meshes/reaches.ts';
 import { riffles, stoneBeds } from '../src/frontends/webgpu/meshes/riffles.ts';
 import { DROPS, seedRings } from '../src/frontends/webgpu/meshes/rings.ts';
-import { markWaterline, seedShore } from '../src/frontends/webgpu/meshes/shore.ts';
-import { CREEK_DROP, creekProfile } from '../src/land/creek.ts';
+import { LEVELS, markWaterline, seedShore } from '../src/frontends/webgpu/meshes/shore.ts';
+import { creekProfile } from '../src/land/creek.ts';
 import { finish } from '../src/stream/breather.ts';
 import { readLand } from './land.ts';
 
-await test('lower water exposes the bars but still runs through both bridges', async () => {
-  const { channel, creek, groundHeight, floorHeight } = await readLand();
-  const wet = creekProfile(creek, groundHeight);
-  let full = 0;
-  let flowing = 0;
-  for (const [i, s] of wet.entries()) {
-    const high = channel[i]!;
-    assert.ok(s.y < high.y && s.half === high.half);
-    assert.ok(s.left > 0 && s.right > 0, `dry channel at section ${i}`);
-    full += high.left + high.right;
-    flowing += s.left + s.right;
-    if (floorHeight(s.x, s.z) <= groundHeight(s.x, s.z)) continue;
-    // Check the gaps between survey points too, where a hump can dam the creek.
-    const next = wet[i + 1]!;
-    for (let t = 0; t < 1; t += 0.125) {
-      const bed = groundHeight(s.x + t * (next.x - s.x), s.z + t * (next.z - s.z));
-      assert.ok(bed < s.y + t * (next.y - s.y), `dry under bridge at section ${i}`);
+await test('the stream comes down the falls, under the bridge and into the pool, and is never dry', async () => {
+  const { channel, pools, floorHeight, groundHeight } = await readLand();
+  let [steepest, under] = [0, 0];
+  for (const [i, s] of channel.entries()) {
+    assert.ok(s.left > 0 && s.right > 0, `dry at section ${i}`);
+    const next = channel[i + 1];
+    if (!next) break;
+    assert.ok(next.y <= s.y, `it runs uphill at section ${i}`);
+    const below = channel.find(({ along }) => along >= s.along + 10);
+    if (below) steepest = Math.max(steepest, s.y - below.y);
+    if (floorHeight(s.x, s.z) > groundHeight(s.x, s.z)) {
+      under++;
+      assert.ok(floorHeight(s.x, s.z) > s.y + 0.1, `the bridge is in the water at section ${i}`);
     }
   }
-  assert.ok(flowing > full * 0.55 && flowing < full * 0.78);
+  assert.ok(steepest > 3, `no more than ${steepest} m of falls`);
+  assert.ok(under > 0, 'it does not go under the bridge');
+  const [head, mouth] = [channel[0]!, channel.at(-1)!];
+  assert.ok(head.y - mouth.y > 6);
+  assert.ok(Math.abs(mouth.y - pools[0]!.level) < 0.1, `it ends ${mouth.y} m up`);
 });
 
 await test('both banks carry the same downstream distance through every bend', async () => {
@@ -63,7 +63,7 @@ await test('both banks carry the same downstream distance through every bend', a
   assert.equal(current.width, 2 * pockets.width);
   assert.equal(current.height, 2 * pockets.height);
   assert.ok(foam.blocks.length > 0);
-  assert.ok(moss.length > 0 && moss.length % 3 === 0);
+  assert.equal(moss.length % 3, 0);
   const rock = KINDS.indexOf('rock');
   const nap = new Set(moss);
   let bare = 0;
@@ -81,40 +81,46 @@ await test('both banks carry the same downstream distance through every bend', a
   );
 });
 
-await test('the wet edge follows the downhill survey without changing grass or tree cover', async () => {
+await test('the wet edge follows the stream downhill without changing grass or tree cover', async () => {
   const land = await readLand();
   const { west, north, columns, rows } = land.area;
   const width = columns - 1;
   const height = rows - 1;
   const data = new Uint8Array(width * height * 4).fill(91);
   markWaterline(land, { data, width, height, channels: 4 });
-  for (const [x, y, z] of land.creek) {
+  // Down the falls a point has the level of whichever section is nearest, or of the pool once it is there
+  for (const [i, [x, y, z]] of land.creek.entries()) {
+    const beside = land.creek.slice(Math.max(0, i - 1), i + 2).map(([, level]) => level);
+    const [low, high] = [Math.min(...beside, y), Math.max(...beside, y)];
     const at = 4 * (Math.floor(z - north) * width + Math.floor(x - west));
     assert.deepEqual([...data.subarray(at, at + 3)], [91, 91, 91]);
-    const level = (data[at + 3]! / 255 - 0.5) * 8;
-    assert.ok(Math.abs(level - y) < 0.02);
+    const level = (data[at + 3]! / 255 - 0.5) * LEVELS;
+    assert.ok(level > low - 0.1 && level < high + 0.02, `${level} m where the water is ${y} m up`);
   }
 });
 
-await test('gravel fans out over the surveyed bar and floating growth stays in quiet shallows', () => {
-  const bed = (_x: number, z: number) => 0.12 * (Math.abs(z) - 3);
-  const line = Array.from({ length: 10 }, (_, i) => ({
-    x: -473 - i * 2,
-    y: 0,
-    z: 0,
-    half: 5,
-    along: i * 2,
-    tx: -1,
-    tz: 0,
-    bed: bed(0, 0),
-    left: 3,
-    right: 3,
-  }));
+/** A stream that turns to the right all the way, round a point that is so many metres off, with a section every two. */
+function turning(radius: number, sections: number, bank: number) {
+  return Array.from({ length: sections }, (_, i) => {
+    const turned = (2 * i) / radius;
+    const [tx, tz] = [Math.cos(turned), Math.sin(turned)];
+    const [x, z] = [radius * tz, radius * (1 - tx)];
+    return { x, y: 0, z, half: 6, along: 2 * i, tx, tz, bed: -0.34, left: bank, right: bank };
+  });
+}
+/** How far toward the inside of that a point is from the middle of the stream. */
+const inwardOf = (radius: number, x: number, z: number) => radius - Math.hypot(x, z - radius);
+
+await test('gravel fans out on the inside of a bend and floating growth stays in quiet shallows', () => {
+  const sideOf = (x: number, z: number) => inwardOf(25, x, z);
+  const bed = (x: number, z: number) => 0.12 * (Math.abs(sideOf(x, z)) - 3);
+  const line = turning(25, 10, 3);
   const width = 18 * CURRENT_SCALE;
-  const height = 12 * CURRENT_SCALE;
+  const height = 14 * CURRENT_SCALE;
   const pockets = backwaters(width, height);
   const current = { width, height, channels: 4, data: new Uint8Array(width * height * 4) };
-  const build = () => finish(seedShore(line, bed, current, pockets, CURRENT_SCALE)).data;
+  const build = (isTrodden = (_x: number, _z: number) => false) =>
+    finish(seedShore(line, bed, isTrodden, current, pockets, CURRENT_SCALE)).data;
   const data = build();
   const stride = CREEK_LAYOUT.arrayStride / Float32Array.BYTES_PER_ELEMENT;
   let floating = 0;
@@ -127,11 +133,17 @@ await test('gravel fans out over the surveyed bar and floating growth stays in q
       assert.ok(bed(x!, z!) < y!);
     } else {
       assert.ok(Math.abs(bed(x!, z!) - y!) < 1e-6);
-      assert.ok(z! < 4.3, 'the opposite bank has only a narrow fringe');
-      if (z! < -4.5) wide++;
+      const side = sideOf(x!, z!);
+      assert.ok(side > -4.1, 'the outside of the bend has only a narrow fringe');
+      if (side > 4.4) wide++;
     }
   }
   assert.ok(floating > 0 && wide > 0);
+  // Where people walk there is nothing on the ground
+  const trodden = build((x, z) => sideOf(x, z) > 3);
+  assert.ok(trodden.length > 0 && trodden.length < data.length);
+  for (let i = 0; i < trodden.length; i += stride)
+    assert.ok(sideOf(trodden[i]!, trodden[i + 2]!) < 3.01, 'gravel on the path');
   for (let i = 2; i < current.data.length; i += 4) current.data[i] = 255;
   const fast = build();
   assert.ok(fast.length > 0);
@@ -223,11 +235,11 @@ await test('a widening bank catches foam while leaving the centre of the channel
     map,
     scale,
     [
-      { x: 100, along: 0, bank: 2 },
-      { x: 96, along: 4, bank: 2 },
-      { x: 92, along: 8, bank: 3.5 },
-      { x: 88, along: 12, bank: 3.5 },
-      { x: 84, along: 16, bank: 3.5 },
+      { along: 0, bank: 2 },
+      { along: 4, bank: 2 },
+      { along: 8, bank: 3.5 },
+      { along: 12, bank: 3.5 },
+      { along: 16, bank: 3.5 },
     ],
     1
   );
@@ -255,7 +267,7 @@ await test('opposing eddies have distinct centres and a clear gap between them',
   assert.equal(map.turns.length, 2);
 });
 
-await test('rain falls evenly on the creek, from bank to bank, and not under the bridges', async () => {
+await test('rain falls evenly on the creek, from bank to bank, and not under the bridge', async () => {
   const { creek, groundHeight, floorHeight } = await readLand();
   const line = creekProfile(creek, groundHeight);
   const { data, blocks } = seedRings(line, floorHeight);
@@ -270,14 +282,14 @@ await test('rain falls evenly on the creek, from bank to bank, and not under the
   for (let i = 0; i < data.length; i += stride) {
     const [x, y, z, slope, tx, tz, run, wide] = data.subarray(i, i + stride) as unknown as number[];
     assert.ok(slope! <= 0 && Math.abs(Math.hypot(tx!, tz!) - 1) < 1e-5);
-    assert.ok(floorHeight(x!, z!) <= y! + 0.5, 'it rains under a bridge');
+    assert.ok(floorHeight(x!, z!) <= y! + 0.5, 'it rains under the bridge');
     assert.ok(groundHeight(x!, z!) < y!, 'the middle of the stretch is dry');
     const key = `${x},${z}`;
     const stretch = stretches.get(key) ?? { drops: 0, area: run! * wide! };
     stretch.drops += DROPS;
     stretches.set(key, stretch);
   }
-  // Only what the two bridges cover is left out
+  // Only what the bridge covers is left out
   assert.ok(stretches.size < line.length - 1 && stretches.size > line.length * 0.9);
   for (const { drops, area } of stretches.values()) {
     if (area > 6) assert.ok(drops / area > 2.5 && drops / area < 4.8);
@@ -345,36 +357,25 @@ await test('a drop in the bed makes a single riffle in an otherwise quiet reach'
   assert.ok(Math.abs(crests[0]!.along - 28) <= 2);
   const stones = stoneBeds(line, bed);
   assert.ok(stones.some((s) => s.radius > 0.5 && s.top > 0));
-  const exposed = stoneBeds(line, bed, CREEK_DROP);
   for (const s of stones) {
     assert.ok(Math.abs(s.along - 28) < 8);
     assert.ok(Math.abs(s.y - s.depth - bed(s.x)) < 1e-6);
-    const same = exposed.find((r) => r.x === s.x && r.z === s.z);
-    assert.ok(same && same.radius === s.radius);
-    assert.ok(Math.abs(s.depth - same.depth - CREEK_DROP) < 1e-6);
   }
   const even = line.map((s) => ({ ...s, bed: s.y - 0.28 }));
   assert.equal(stoneBeds(even, (x) => water(x) - 0.28).length, 0);
 });
 
 await test('a gravel shelf only gets large stones where its edge drops away', () => {
-  const line = Array.from({ length: 25 }, (_, i) => ({
-    x: -458 - i * 2,
-    y: 0,
-    z: 0,
-    half: 6,
-    tx: -1,
-    tz: 0,
-    left: 4,
-    right: 4,
-    along: i * 2,
-    bed: -0.34,
-  }));
-  const shelf = (_x: number, z: number) => (z < -2 ? -0.16 : -0.34);
+  const line = turning(40, 25, 4);
+  const shelf = (x: number, z: number) => (inwardOf(40, x, z) > 2 ? -0.16 : -0.34);
   const pebbles = stoneBeds(line, shelf);
   assert.ok(pebbles.length > 0 && pebbles.every((s) => s.radius < 0.35));
-  const ledge = stoneBeds(line, (x, z) => (x < -482 ? -0.34 : shelf(x, z)));
-  const rocks = ledge.filter((s) => s.radius > 0.35);
+  // It ends halfway round
+  const end = line[12]!;
+  const isPast = (x: number, z: number) => (x - end.x) * end.tx + (z - end.z) * end.tz > 0;
+  const rocks = stoneBeds(line, (x, z) => (isPast(x, z) ? -0.34 : shelf(x, z))).filter(
+    (s) => s.radius > 0.35
+  );
   assert.ok(rocks.length > 0);
-  assert.ok(rocks.every((s) => s.side > 0 && Math.abs(s.x + 482) < 7));
+  assert.ok(rocks.every((s) => s.side > 0 && Math.abs(s.along - end.along) < 7));
 });

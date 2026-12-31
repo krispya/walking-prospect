@@ -6,7 +6,7 @@ import type { Block } from './load.ts';
  * that stand within so many metres of the first so many of the walk.
  */
 export const NEARBY = { ahead: 20, away: 80 };
-/** How far a tree may reach out of the block it is in: a clump by its leaves, and a wire to its pole. */
+/** How far a tree may reach out of the block it is in: a clump by its leaves, and a bough by its length. */
 const REACH = 8;
 
 type Ground = Pick<Survey, 'route' | 'area'>;

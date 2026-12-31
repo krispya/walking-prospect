@@ -1,28 +1,21 @@
 import type { Vec3 } from 'math';
 import type { Spells } from '../stream/breather.ts';
-import type { LandMap, WholeLand } from './load.ts';
+import type { LandMap } from './load.ts';
 
 /**
  * How far anyone can go to the left and to the right of the walk, in metres, from so many metres along it.
- * By the creek that is past the water and the fence, which stop them first. It closes in where the fence
- * ends, for nobody to get in behind it, and stays close to the street.
+ * On the left that is past the edge of the pool and the fence, which stop them first. On the right it takes
+ * in the bank under the elms and the near corner of the Long Meadow, and closes in where the woods begin.
  */
 const LIMITS: readonly (readonly [along: number, left: number, right: number])[] = [
-  [0, 34, 34],
-  [30, 34, 30],
-  [50, 30, 22],
-  [90, 70, 30],
-  [125, 70, 37],
-  [145, 70, 37],
-  [165, 70, 22],
-  [380, 70, 22],
-  [490, 60, 22],
-  [530, 50, 6],
-  [553, 40, 6],
-  [564, 40, 16],
-  [595, 24, 16],
-  [620, 12, 12],
-  [640, 11, 11],
+  [0, 20, 30],
+  [30, 20, 38],
+  [60, 18, 44],
+  [78, 16, 36],
+  [92, 16, 20],
+  [125, 16, 16],
+  [150, 14, 14],
+  [185, 14, 14],
 ];
 
 /** How far to one side of the walk anyone can go, so many metres along it. */
@@ -33,37 +26,6 @@ export function limitAt(along: number, isLeft: boolean) {
   const [a, b] = [LIMITS[Math.max(0, next - 1)]!, LIMITS[next]!];
   if (a === b) return a[side];
   return a[side] + ((b[side] - a[side]) * (along - a[0])) / (b[0] - a[0]);
-}
-
-/**
- * The grounds of the church, from the fence behind the next house to the sidewalk on College Avenue. Anyone
- * can cross them whichever way they like, however far that is from the walk.
- */
-const GROUNDS: readonly (readonly [x: number, z: number])[] = [
-  [31, -98],
-  [31, -213],
-  [184, -213],
-  [178, -196],
-  [150, -160],
-  [150, -84],
-  [72, -84],
-  [72, -98],
-];
-
-/** Whether that is on the grounds of the church, and the nearest place on the edge of them. */
-export function findGrounds(x: number, z: number) {
-  let isOn = false;
-  let away = Infinity;
-  let edge: [x: number, z: number] = [x, z];
-  for (const [i, [ax, az]] of GROUNDS.entries()) {
-    const [bx, bz] = GROUNDS[(i + 1) % GROUNDS.length]!;
-    if (az > z !== bz > z && x < ax + ((z - az) / (bz - az)) * (bx - ax)) isOn = !isOn;
-    const [dx, dz] = [bx - ax, bz - az];
-    const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
-    const far = Math.hypot(x - ax - dx * t, z - az - dz * t);
-    if (far < away) [away, edge] = [far, [ax + dx * t, az + dz * t]];
-  }
-  return { isOn, away, edge };
 }
 
 /** A square that is well within the limits, next to one that is near or a little past them. */
@@ -94,24 +56,37 @@ export function* markWithin({ area, route }: LandMap, margin: number): Spells<Ui
       }
     }
   }
-  const across = GROUNDS.map(([x]) => x - west);
-  const down = GROUNDS.map(([, z]) => z - north);
-  for (let j = Math.min(...down) - margin; j <= Math.max(...down) + margin; j++) {
-    for (let i = Math.min(...across) - margin; i <= Math.max(...across) + margin; i++) {
-      const { isOn, away } = findGrounds(west + i, north + j);
-      const at = j * columns + i;
-      if (isOn && away > 0.5) within[at] = INSIDE;
-      else if (isOn || away <= margin) within[at] ||= 1;
-    }
-  }
   return within;
 }
 
-/** Near enough to the middle of the creek that it is never a way over, even where a bar of gravel is dry. */
-const MIDSTREAM = 1;
+/** Near enough to the middle of the stream that it is never a way over, even where a rock is dry. */
+const MIDSTREAM = 0.7;
 
-/** Measures how deep the creek is at every corner of the ground, which is less than nothing where it is dry. */
-export function soundCreek({ area, heights, creek }: WholeLand) {
+/** Marks the corners of the ground that are within a line round something. */
+function* markInside(area: LandMap['area'], ring: readonly (readonly [x: number, z: number])[]) {
+  const { columns, rows, west, north } = area;
+  const zs = ring.map(([, z]) => z - north);
+  for (
+    let j = Math.max(0, Math.ceil(Math.min(...zs)));
+    j <= Math.min(rows - 1, Math.max(...zs));
+    j++
+  ) {
+    const crossings: number[] = [];
+    for (const [k, [ax, az]] of ring.entries()) {
+      const [bx, bz] = ring[(k + 1) % ring.length]!;
+      const z = north + j;
+      if (az > z !== bz > z) crossings.push(ax + ((z - az) / (bz - az)) * (bx - ax) - west);
+    }
+    crossings.sort((a, b) => a - b);
+    for (let k = 0; k + 1 < crossings.length; k += 2) {
+      const last = Math.min(columns - 1, crossings[k + 1]!);
+      for (let i = Math.max(0, Math.ceil(crossings[k]!)); i <= last; i++) yield j * columns + i;
+    }
+  }
+}
+
+/** Measures how deep the water is at every corner of the ground, which is less than nothing where it is dry. */
+export function soundWater({ area, heights, creek, pools }: LandMap) {
   const { columns, rows, west, north } = area;
   const depths = new Float32Array(columns * rows).fill(-1);
   const nearest = new Float32Array(columns * rows).fill(Infinity);
@@ -125,6 +100,15 @@ export function soundCreek({ area, heights, creek }: WholeLand) {
         if (away >= nearest[at]!) continue;
         nearest[at] = away;
         depths[at] = Math.max(y - heights[at]!, away < MIDSTREAM ? 0.2 : -1);
+      }
+    }
+  }
+  for (const { level, shore } of pools) {
+    // As far as the first corners round about, for there to be a line between those and the water
+    for (const at of markInside(area, shore)) {
+      for (const beside of [at, at - 1, at + 1, at - columns, at + columns]) {
+        const deep = level - (heights[beside] ?? Infinity);
+        if (Number.isFinite(deep)) depths[beside] = Math.max(depths[beside]!, deep);
       }
     }
   }
@@ -222,8 +206,7 @@ export function* createWayBack(
     shutLine(a, b, BERTH);
   }
   // The walk goes over a footbridge, and whoever is down beside it cannot step up onto that
-  for (const { kind, points, width } of decks) {
-    if (kind !== 'foot') continue;
+  for (const { points, width } of decks) {
     for (let i = 0; i < points.length - 1; i++)
       shutLine(points[i]!, points[i + 1]!, width / 2 + BERTH);
   }

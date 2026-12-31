@@ -15,7 +15,6 @@ import { playerActions } from './player/actions.ts';
 import { CHILD_SCALE } from './player/config.ts';
 import { finish, type Spells } from './stream/breather.ts';
 import { Time } from './time/traits.ts';
-import { trafficActions } from './traffic/actions.ts';
 import { START } from './walk/config.ts';
 import { Walk } from './walk/traits.ts';
 import { Sunshine } from './weather/traits.ts';
@@ -49,10 +48,9 @@ export function openWorld(physics: PhysicsContext, land: LandMap) {
   return world;
 }
 
-/** The rest of the path by the creek, and the street and its cars, with a frame to draw at every yield. */
+/** The rest of the path along the shore, with a frame to draw at every yield. */
 export function* fillWorld(world: World, land: WholeLand): Spells<void> {
   yield* settle(world, land, floraActions(world).listTrunks());
-  trafficActions(world).open(land);
 }
 
 /** The whole of it at once. */

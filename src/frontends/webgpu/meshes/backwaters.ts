@@ -8,26 +8,6 @@ type Turn = {
 };
 export type Backwaters = ReturnType<typeof backwaters>;
 
-/**
- * Gravel bars read from references/aerial/1993-06-12-usgs-whole-walk.jpg, in metres from
- * the survey origin. Only the reach and side, since the western bend has moved. The actual
- * waterline comes from the heights of the bed. Facing downstream, positive is the north bank.
- */
-const BARS = [
-  [-482, 18, 1],
-  [-446, 16, -1],
-  [-288, 24, -1],
-  [-207, 18, 1],
-  [-133, 21, -1],
-] as const;
-
-export function gravelBar(x: number, hand: number) {
-  return BARS.reduce(
-    (m, [at, reach, side]) => (hand === side ? Math.max(m, 1 - Math.abs(x - at) / reach) : m),
-    0
-  );
-}
-
 /** A coarser map laid over the current. RG locate a point around a turn, B says how much
  * of the water turns back, and A where bubbles settle against the gravel. */
 export function backwaters(width: number, height: number) {
@@ -80,7 +60,7 @@ export function pool(
   }
 }
 
-type Bank = { x: number; along: number; bank: number };
+type Bank = { along: number; bank: number };
 
 /** The current detaches where the bank draws away from it. It reattaches a few metres on. */
 export function followBank(map: Backwaters, scale: number, sections: Bank[], hand: number) {
@@ -88,11 +68,10 @@ export function followBank(map: Backwaters, scale: number, sections: Bank[], han
   let next = 0;
   let previousShelter = 0;
   for (let k = 1; k < sections.length; k++) {
-    const { x, along, bank } = sections[k]!;
+    const { along, bank } = sections[k]!;
     const before = sections[k - 1]!;
     const narrow = Math.min(before.bank, sections[Math.max(0, k - 2)]!.bank);
-    const bar = gravelBar(x, hand);
-    const shelter = Math.min(1, 0.55 * bar + 0.72 * Math.max(0, bank - narrow));
+    const shelter = Math.min(1, 0.72 * Math.max(0, bank - narrow));
     if (along > next && shelter > 0.36 && bank > 1.5) {
       const radius = 0.55 + 0.65 * shelter;
       pool(

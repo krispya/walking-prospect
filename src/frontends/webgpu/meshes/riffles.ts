@@ -1,21 +1,28 @@
 import { mulberry32 } from 'math/random';
 import type { Section } from '../../../land/creek.ts';
 import type { LandMap } from '../../../land/load.ts';
-import { gravelBar } from './backwaters.ts';
 
 export type { Section };
 
 type Profile = { along: number; y: number; bed: number };
 
+/** The sections that are at least so many metres before one and after it, or nothing where the line ends sooner. */
+function around<T extends { along: number }>(line: T[], i: number, metres: number) {
+  let [from, to] = [i, i];
+  while (from >= 0 && line[i]!.along - line[from]!.along < metres) from--;
+  while (to < line.length && line[to]!.along - line[i]!.along < metres) to++;
+  const [before, after] = [line[from], line[to]];
+  return before && after ? [before, after] : undefined;
+}
+
 /** Look across about eight metres. The waterline is smoothed over long reaches, so give
  * more weight to the fall of the bed. Keep a single crest for each stretch of broken water. */
 export function riffles(line: Profile[]) {
   const falls = [];
-  for (let i = 2; i < line.length - 2; i++) {
-    const a = line[i - 2]!;
-    const b = line[i + 2]!;
+  for (let i = 0; i < line.length; i++) {
+    const [a, b] = around(line, i, 3.9) ?? [];
+    if (!a || !b) continue;
     const run = b.along - a.along;
-    if (run < 5) continue;
     const grade = (0.6 * (a.bed - b.bed) + 0.4 * (a.y - b.y)) / run;
     if (grade >= 0.012) falls.push({ i, grade, along: line[i]!.along });
   }
@@ -38,7 +45,7 @@ export type Stone = {
 };
 
 /** The shape of each formation comes from the survey. Vary the packing within it. */
-export function stoneBeds(line: Section[], groundHeight: LandMap['groundHeight'], drop = 0) {
+export function stoneBeds(line: Section[], groundHeight: LandMap['groundHeight']) {
   const state = mulberry32.create(736);
   const roll = () => mulberry32.sample(state);
   const stones: Stone[] = [];
@@ -56,14 +63,13 @@ export function stoneBeds(line: Section[], groundHeight: LandMap['groundHeight']
     if (Math.abs(side) >= mix(a.half, b.half)) return;
     const x = mix(a.x - a.tz * side, b.x - b.tz * side);
     const z = mix(a.z + a.tx * side, b.z + b.tx * side);
-    const high = mix(a.y, b.y);
+    const y = mix(a.y, b.y);
     const bed = groundHeight(x, z);
-    if (high - bed < -0.19) return;
-    const y = high - drop;
     const depth = y - bed;
+    if (depth < -0.19) return;
     // Keep the footprint of each rock. Where the child can walk, bury the
     // shoulders in gravel so only a low crown breaks through.
-    const radius = Math.min(size, 0.15 + 2.25 * Math.max(0, high - bed));
+    const radius = Math.min(size, 0.15 + 2.25 * Math.max(0, depth));
     const height = radius * (0.65 + roll() * 0.43);
     const top = Math.min(height, 0.14 + 2.25 * Math.max(0, depth)) - depth;
     if (top < -0.08) return;
@@ -110,20 +116,20 @@ export function stoneBeds(line: Section[], groundHeight: LandMap['groundHeight']
     }
   }
 
-  // Low, tapering fans of gravel along the inside of bends and on the old bars.
+  // Low, tapering fans of gravel along the inside of bends.
   for (const hand of [-1, 1]) {
     let next = 0;
-    for (let i = 3; i < line.length - 3; i++) {
+    for (let i = 0; i < line.length; i++) {
       const s = line[i]!;
-      const a = line[i - 3]!;
-      const b = line[i + 3]!;
+      const [a, b] = around(line, i, 5.9) ?? [];
+      if (!a || !b) continue;
       const bend = a.tx * b.tz - a.tz * b.tx;
       const bank = hand < 0 ? s.left : s.right;
       if (bank < 1.4) continue;
       const side = (bank - 1.3) * hand;
       const depth = s.y - groundHeight(s.x - s.tz * side, s.z + s.tx * side);
       const shelf = Math.max(0, Math.min(1, (0.23 - depth) / 0.15));
-      const bar = Math.max(gravelBar(s.x, hand), Math.min(1, hand * bend * 3.6) * shelf);
+      const bar = Math.min(1, hand * bend * 3.6) * shelf;
       if (bar < 0.22) continue;
       // Some shallow ledges end in a short drop even where the middle runs level.
       const below = groundHeight(b.x - b.tz * side, b.z + b.tx * side);

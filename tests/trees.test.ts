@@ -1,163 +1,124 @@
 /// <reference types="node" />
 import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { LimbColumns } from '../src/flora/limbs.ts';
-import { readPlanting } from '../src/flora/load.ts';
-import { SPECIES } from '../src/flora/species.ts';
+import { SPECIES, type Species } from '../src/flora/species.ts';
 import { createGround } from '../src/frontends/audio/ground.ts';
-import { FRONDS, growFronds, headDrop } from '../src/frontends/webgpu/meshes/plants.ts';
+import { BELOW } from '../src/land/load.ts';
 import { readLand, readTrees } from './land.ts';
 
-await test('no tree grows out of a street or a sidewalk', async () => {
-  const land = await readLand();
-  const { limbs } = await readTrees(land);
-  const [ax, ay, az, , , , foot, , kind] = limbs.columns as LimbColumns;
-  const ground = createGround(land);
-  const { west, north } = land.area;
-  let [trunks, paved] = [0, 0];
-  const check = (x: number, z: number) => {
-    trunks++;
-    if (ground.surfaceAt(x, z) === 'paving') paved++;
-  };
-  for (const [i, k] of kind.entries()) {
-    if (['pole', 'wire', 'hedge', 'weeds'].includes(SPECIES[k]!) || foot[i]! < 60) continue;
-    const [x, z] = [west + ax[i]! / 32, north + az[i]! / 32];
-    if (ay[i]! / 32 - 10 < land.groundHeight(x, z) + 0.2) check(x, z);
-  }
-  for (const [x, , z] of readPlanting(land).palms) check(x, z);
-  assert.ok(trunks > 1000, `only ${trunks} trunks`);
-  assert.equal(paved, 0, `${paved} of ${trunks} stand on paving`);
-});
+/** What comes up from the ground on many stems, or on none of wood. */
+const LOW: readonly Species[] = [
+  'spicebush',
+  'viburnum',
+  'jetbead',
+  'mustard',
+  'fern',
+  'ivy',
+  'geranium',
+  'bluebell',
+  'mugwort',
+  'flag',
+  'spatterdock',
+];
 
-await test('the head of each palm is as wide and as deep as it was measured', async () => {
-  const flora = readPlanting(await readLand());
-  const fronds = growFronds(flora);
-  for (const [i, [x, y, z, height, reach, depth]] of flora.palms.entries()) {
-    assert.ok(reach >= 3 && reach <= 4.5 && depth >= 4.5 && depth <= 9, `${reach} by ${depth} m`);
-    let lowest = Infinity;
-    for (let k = i * FRONDS; k < (i + 1) * FRONDS; k++) {
-      const [fx, fy, fz, , rise, long] = fronds.subarray(k * 8, k * 8 + 8);
-      assert.ok(Math.hypot(fx! - x, fz! - z) < 0.01 && fy! <= y + height - headDrop(reach) + 0.01);
-      assert.ok(long! > 0.8 * reach && long! < 1.3 * reach);
-      // Where its tip is, as in frondVertex and with no wind
-      const bend = (1 - 0.3 * Math.abs(rise! - 0.35)) * 0.6;
-      lowest = Math.min(lowest, fy! + long! * Math.sin(rise! - bend));
-    }
-    const hangs = y + height - lowest;
-    assert.ok(Math.abs(hangs - depth) < 0.9, `hangs ${hangs} m and not ${depth}`);
-  }
-});
-
-await test('the trees that were measured in photographs stand as they did there', async () => {
+/** Every length of trunk or bough, in metres from where the game counts, with the radius of either end. */
+async function readWood() {
   const land = await readLand();
   const { limbs } = await readTrees(land);
   const [ax, ay, az, bx, by, bz, foot, tip, kind] = limbs.columns as LimbColumns;
   const { west, north } = land.area;
-  // By how high up: how far the trunk is to the east and to the south of its foot, and its radius. They are what
-  // scripts/flora/portraits.py makes of its traces
-  const MEASURED = [
-    {
-      name: 'sheoak',
-      x: 37.5,
-      z: -74.8,
-      at: [
-        [1.3, 0.07, 0.1, 0.47],
-        [4, 0.17, 0.33, 0.36],
-        [7, 0.16, 0.61, 0.32],
-        [9, 0.17, 0.9, 0.22],
-        [12, 0.27, 1.35, 0.11],
-      ],
-    },
-    {
-      name: 'sheoak',
-      x: 45.9,
-      z: -56.5,
-      at: [
-        [1.3, -0.2, 0.13, 0.32],
-        [4, -0.16, 0.03, 0.3],
-        [7, 0.11, -0.43, 0.3],
-        [9, -0.01, -0.88, 0.27],
-      ],
-    },
-    {
-      name: 'pine',
-      x: 97.3,
-      z: -19.6,
-      at: [
-        [1.3, 0.01, -0.06, 0.28],
-        [4, -0.08, -0.33, 0.27],
-        [7, 0.21, -0.29, 0.25],
-        [12, 0.13, -0.38, 0.22],
-      ],
-    },
-  ] as const;
-  for (const { name, x, z, at } of MEASURED) {
-    for (const [up, east, south, radius] of at) {
-      const high = land.groundHeight(x, z) + up;
-      let [nearest, thick] = [Infinity, 0];
-      for (const [i, k] of kind.entries()) {
-        const [low, top] = [ay[i]! / 32 - 10, by[i]! / 32 - 10];
-        if (SPECIES[k] !== name || low > high || top < high || top === low) continue;
-        const t = (high - low) / (top - low);
-        const across = west + (ax[i]! + (bx[i]! - ax[i]!) * t) / 32 - x - east;
-        const along = north + (az[i]! + (bz[i]! - az[i]!) * t) / 32 - z - south;
-        if (Math.hypot(across, along) > nearest) continue;
-        nearest = Math.hypot(across, along);
-        thick = (foot[i]! + (tip[i]! - foot[i]!) * t) / 1000;
-      }
-      assert.ok(nearest < 0.3, `the ${name} is ${nearest.toFixed(2)} m off at ${up} m up`);
-      assert.ok(
-        Math.abs(thick - radius) < 0.06,
-        `and ${thick.toFixed(2)} m thick there, not ${radius}`
-      );
-    }
+  const wood = Array.from(kind, (k, i) => ({
+    name: SPECIES[k]!,
+    from: [west + ax[i]! / 32, ay[i]! / 32 - BELOW, north + az[i]! / 32] as const,
+    to: [west + bx[i]! / 32, by[i]! / 32 - BELOW, north + bz[i]! / 32] as const,
+    foot: foot[i]! / 1000,
+    tip: tip[i]! / 1000,
+  }));
+  return { land, wood };
+}
+
+type Counted = { kind: string | null; x: number; y: number; thick: number; stump?: boolean };
+/** The trees as the keepers of the park have them down, with y to the north and the thickness in centimeters. */
+const census: Counted[] = JSON.parse(
+  readFileSync(new URL('../scripts/land/census.json', import.meta.url), 'utf8')
+);
+
+await test('no tree grows out of a path or the slabs of the beach', async () => {
+  const { land, wood } = await readWood();
+  const ground = createGround(land);
+  let trunks = 0;
+  for (const { name, from, foot } of wood) {
+    const [x, y, z] = from;
+    if (LOW.includes(name) || foot < 0.06 || y > land.groundHeight(x, z) + 0.2) continue;
+    trunks++;
+    assert.notEqual(ground.surfaceAt(x, z), 'paving', `a ${name} at ${x}, ${z}`);
   }
+  assert.ok(trunks > 400, `only ${trunks} trunks`);
 });
 
-await test('the cedars by the drive to the church go down evenly from a long thin tip', async () => {
-  const land = await readLand();
-  const { leaves } = await readTrees(land);
-  const [x, y, z, kind, , , , , , tree] = leaves.columns;
-  const { west, north } = land.area;
-  // Where each comes out of the ground, how high it is and how high up its tip comes out of the rest, by the photograph,
-  // and how far out it goes. The first is by the street, and went out less far than the lidar has it
-  for (const [cx, cz, top, under, reach] of [
-    [37.5, -126.8, 14.4, 11.2, 5.5],
-    [44, -126.6, 14, 11.3, 5.5],
-  ] as const) {
-    const outOf = (i: number) => Math.hypot(west + x![i]! / 16 - cx, north + z![i]! / 16 - cz);
-    const upOf = (i: number) => y![i]! / 16 - 10 - land.groundHeight(cx, cz);
-    const isCedar = (i: number) => SPECIES[kind![i]!] === 'cedar';
-    const own = tree!.findIndex((_, i) => isCedar(i) && outOf(i) < 0.8 && upOf(i) > under + 1);
-    let [highest, widest, broad, furthest] = [0, 0, 0, 0];
-    // How far it goes to the west, the east, the north and the south, for every meter up
-    const sides = Array.from({ length: 16 }, () => [0, 0, 0, 0]);
-    for (const i of kind!.keys()) {
-      const [out, up] = [outOf(i), upOf(i)];
-      if (!isCedar(i) || tree![i] !== tree![own] || out > 9) continue;
-      highest = Math.max(highest, up);
-      furthest = Math.max(furthest, out);
-      const [east, south] = [west + x![i]! / 16 - cx, north + z![i]! / 16 - cz];
-      const at = sides[Math.max(0, Math.floor(up))]!;
-      for (const [k, far] of [-east, east, -south, south].entries()) at[k] = Math.max(at[k]!, far);
-      if (up > under + 0.8) widest = Math.max(widest, out);
-      if (up > under - 4 && up < under - 1.5) broad = Math.max(broad, out);
+/** What some of the kinds that were counted are called here. In step with KNOWN in scripts/flora/species.py. */
+const CALLED: Record<string, Species> = {
+  'Quercus rubra': 'redOak',
+  'Quercus palustris': 'pinOak',
+  'Quercus bicolor': 'whiteOak',
+  'Liriodendron tulipifera': 'tulipTree',
+  'Liquidambar styraciflua': 'sweetgum',
+  'Prunus serotina': 'blackCherry',
+  'Ulmus rubra': 'elm',
+  'Ulmus americana': 'elm',
+  'Acer rubrum': 'redMaple',
+  'Acer platanoides': 'sugarMaple',
+  'Fagus grandifolia': 'beech',
+  'Fraxinus pennsylvanica': 'ash',
+  'Tilia americana': 'linden',
+  'Pinus strobus': 'whitePine',
+};
+
+await test('every tree by the walk that was counted is there, of its kind and as thick as it was', async () => {
+  const { land, wood } = await readWood();
+  const trunks = wood.filter(({ name, from, to }) => !LOW.includes(name) && to[1] - from[1] > 0.05);
+  /** Whichever trunk or bough is nearest to a point as high up as a chest, how far from it and how thick. */
+  const nearestTo = (x: number, z: number) => {
+    const chest = land.groundHeight(x, z) + 1.3;
+    let nearest = { away: Infinity, name: '', radius: 0 };
+    for (const { name, from, to, foot, tip } of trunks) {
+      if (from[1] > chest || to[1] < chest) continue;
+      const t = (chest - from[1]) / (to[1] - from[1]);
+      const [u, v] = [from[0] + (to[0] - from[0]) * t, from[2] + (to[2] - from[2]) * t];
+      const away = Math.hypot(u - x, v - z);
+      if (away < nearest.away) nearest = { away, name, radius: foot + (tip - foot) * t };
     }
-    assert.ok(Math.abs(highest - top) < 0.5, `${highest.toFixed(1)} m high and not ${top}`);
-    // Below the tip it is about as much wider with each meter, down to the lowest boughs
-    const slope = (reach - 1) / (under - 4);
-    for (let up = 4; up < Math.floor(under); up++) {
-      const line = 1 + slope * (under - up - 0.5);
-      const wide = sides[up]!.reduce((sum, far) => sum + far, 0) / 4;
-      assert.ok(
-        Math.abs(wide - line) < 0.8,
-        `${wide.toFixed(1)} m out ${up} m up, not ${line.toFixed(1)}`
-      );
-    }
-    assert.ok(Math.abs(furthest - reach) < 0.8, `${furthest.toFixed(1)} m out and not ${reach}`);
-    assert.ok(
-      widest < 1.6 && broad > 3,
-      `${widest.toFixed(1)} m out in the tip, ${broad.toFixed(1)} under it`
+    return nearest;
+  };
+  let known = 0;
+  for (const { kind, x, y, thick, stump } of census) {
+    if (stump || !kind || land.nearest(x, -y).across > 28) continue;
+    known++;
+    const { away, name, radius } = nearestTo(x, -y);
+    const what = `the ${kind} at ${x}, ${-y}`;
+    // One that they have in the middle of a path or in the water went to the nearest ground
+    assert.ok(away < 1.6, `${what} is ${away.toFixed(1)} m off`);
+    if (CALLED[kind]) assert.equal(name, CALLED[kind], what);
+    const off = Math.abs(radius - thick / 200);
+    assert.ok(off < 0.02 + 0.07 * (thick / 100), `${what} is ${(radius * 200).toFixed(0)} cm thick`);
+  }
+  assert.ok(known > 60, `only ${known} of them`);
+});
+
+await test('those that were taken down since the survey are gone', async () => {
+  const { land, wood } = await readWood();
+  for (const { x, y, thick, stump } of census) {
+    if (!stump || !thick || land.nearest(x, -y).across > 60) continue;
+    const high = land.groundHeight(x, -y) + 3;
+    const standing = wood.find(
+      ({ from, to, foot }) =>
+        foot > thick / 400 &&
+        from[1] < high &&
+        to[1] > high &&
+        Math.hypot(from[0] - x, from[2] + y) < 1
     );
+    assert.equal(standing, undefined, `a tree stands on the stump at ${x}, ${-y}`);
   }
 });

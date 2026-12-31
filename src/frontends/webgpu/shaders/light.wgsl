@@ -1,5 +1,6 @@
-// What light there is: a low sun that has come out under the clouds while it still rains. It falls
-// in flat bands with a brushed edge, over a cool shade that is never black.
+// What light there is: most of it from the whole of a gray sky, and some from where the sun is behind the
+// cloud, more of it whenever that thins. It falls in flat bands with a brushed edge, over a cool shade
+// that is never black.
 
 struct SceneOut {
   // The light that leaves it, and how wet the ground is, which shows even on bare paper
@@ -25,11 +26,11 @@ struct SceneOut {
 // pixel shared with the background still says how much of it is the child.
 const CHILD_ID = 100.0;
 
-const SUNLIGHT = vec3f(3.05, 2.02, 1.02);
-const SKYLIGHT = vec3f(0.56, 0.68, 0.94);
-// What the ground gives back of a sun this low, and what comes from the side, off whatever grows about
-const GROUND_SUN = SUNLIGHT * 0.6;
-const SIDELIGHT = vec3f(0.19, 0.20, 0.17);
+const SUNLIGHT = vec3f(1.62, 1.54, 1.36);
+const SKYLIGHT = vec3f(0.80, 0.88, 0.97);
+// What the ground gives back of the sun, and what comes from the side, off whatever grows about
+const GROUND_SUN = SUNLIGHT * 0.7;
+const SIDELIGHT = vec3f(0.24, 0.265, 0.24);
 // The planks of the footbridge, with the shadows of its rails on them
 const PLANKS = vec4f(0.15, 0.105, 0.072, 0.55);
 
@@ -105,20 +106,6 @@ fn underChild(p: vec3f) -> f32 {
   return 1.0 - light;
 }
 
-/** How much of the sky a car keeps off the road under it and close about it, from 0 to 1. */
-fn underCar(p: vec3f) -> f32 {
-  var under = 0.0;
-  for (var i = 0u; i < STANDING; i++) {
-    let car = frame.standing[i];
-    let from_ = p - car.xyz;
-    if (dot(from_, from_) > 14.0) { continue; }
-    let q = abs(spun(from_, -car.w).xz) - CAR_HALF + 0.22;
-    let out_ = length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0);
-    under = max(under, 0.86 * smoothstep(0.42, -0.22, out_));
-  }
-  return under;
-}
-
 /** Two steps of light where it turns away from the sun. Wander roughens the edge of each. */
 fn banded(light: f32, wander: f32) -> f32 {
   let l = light + (wander - 0.5) * 0.16;
@@ -141,8 +128,8 @@ fn lightUp(p: vec3f, it: Lit) -> vec3f {
 }
 
 /**
- * What comes up off the ground to a surface that faces n: green over grass, gold over a sunny path and
- * next to nothing in the shade. The further up it is, the wider the patch of ground that it has it from.
+ * What comes up off the ground to a surface that faces n: green over grass, gray over a wet path and
+ * next to nothing deep in the woods. The further up it is, the wider the patch of ground that it has it from.
  */
 fn offGround(p: vec3f, n: vec3f) -> vec3f {
   // What lies flat gets none of it to speak of, and that is most of the picture

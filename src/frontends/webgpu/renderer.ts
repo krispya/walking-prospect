@@ -11,7 +11,6 @@ import { Painting } from '../../painting/traits.ts';
 import { workInSpells, type Breathe } from '../../stream/breather.ts';
 import { Time } from '../../time/traits.ts';
 import { createBounce, type Bounce } from './bounce.ts';
-import { createCars, drawCars, writeCars, type Cars } from './cars.ts';
 import { CHILD, FRAME_FLOATS, SUN_VIEWS, writeFrame } from './frame.ts';
 import { createGpu, drawFullscreen, type Gpu } from './gpu.ts';
 import { createMaps, loadTone } from './maps.ts';
@@ -38,6 +37,7 @@ import {
   drawGround,
   drawRings,
   drawScenery,
+  drawWire,
   layGrass,
   measureGround,
   measureTwigs,
@@ -55,8 +55,6 @@ import { createTargets, type Targets } from './targets.ts';
 
 /** Drops thrown off the child at any one time. */
 const SPRAY = 420;
-/** The shadows far off are drawn again at least once in this many frames while a car drives by. */
-const PASSING_PACE = 4;
 /** Less of the picture than this does not show. */
 const NOTHING = 0.002;
 /** How much of it is drawn in lines when the light is worked out, a little before there is any color. */
@@ -81,7 +79,6 @@ export type Sources = {
 type Picture = {
   pipelines: Pipelines;
   scenery: Scenery;
-  cars: Cars;
   strokes: MeshBuffers;
 };
 
@@ -227,7 +224,7 @@ export async function createRenderer(
       entries: [
         { binding: 0, resource: { buffer } },
         ...views.map((resource, i) => ({ binding: i + 1, resource })),
-        { binding: 9, resource: mapSampler },
+        { binding: 7, resource: mapSampler },
       ],
     });
   const groupFrames = () => {
@@ -292,8 +289,8 @@ export async function createRenderer(
     const land = await sources.whole;
     const flora = readPlanting(land);
     ground.blocks = measureGround(land);
-    const structures = await workInSpells(buildStructures(land, flora), breathe);
-    const scenery = await createScenery(uploads, land, flora, ground, quality, structures, breathe);
+    const structures = await workInSpells(buildStructures(land), breathe);
+    const scenery = await createScenery(uploads, land, ground, quality, structures, breathe);
     await breathe();
     maps.lay(land, structures.creek);
     Object.assign(renderer, groupFrames());
@@ -302,7 +299,7 @@ export async function createRenderer(
     await scenery.plant([near.trees], breathe);
     const pipelines = await compiled.all;
     pressSprigs(device, pipelines.press, sprigs);
-    renderer.picture = { pipelines, scenery, cars: createCars(uploads), strokes };
+    renderer.picture = { pipelines, scenery, strokes };
 
     // The lines may go as far as there are trees, and then the color has to wait for the rest
     const { leaves, limbs } = findNearby(land);
@@ -312,7 +309,6 @@ export async function createRenderer(
     ];
     renderer.paintable = (x, z) => Math.min(COLOR[0], walkedAt(clearance(land, missing, x, z)));
     const far = await growing.far;
-    maps.layHills(far.hills);
     await scenery.plant([near.trees, far.trees], breathe);
     renderer.paintable = () => COLOR[0];
     maps.layTone(await toning);
@@ -381,10 +377,6 @@ export function drawFrame(renderer: RendererContext, world: World) {
   const picture = Math.max(lines, color, child) < NOTHING ? undefined : renderer.picture;
   const isLit = lines > LIT || Math.max(color, child) > NOTHING;
   const dueShades: number[] = [];
-  const farPace = Math.min(
-    quality.farShadePace,
-    renderer.picture?.cars.isAnyPassing ? PASSING_PACE : Infinity
-  );
   const isCut = writeFrame(frameData, world, {
     renderWidth,
     renderHeight,
@@ -395,7 +387,8 @@ export function drawFrame(renderer: RendererContext, world: World) {
     coarse: quality.coarse,
     isShadeDue(index, isCut) {
       if (!picture || !isLit) return false;
-      const isDue = isCut || (index ? tick % farPace === 3 : tick % quality.shadePace === 0);
+      const isDue =
+        isCut || (index ? tick % quality.farShadePace === 3 : tick % quality.shadePace === 0);
       if (isDue) dueShades.push(index);
       return isDue;
     },
@@ -403,7 +396,6 @@ export function drawFrame(renderer: RendererContext, world: World) {
   });
   device.queue.writeBuffer(buffers.frame, 0, frameData);
   const prints = writePrints(renderer, world);
-  if (picture) writeCars(device.queue, picture.cars, world, view.position);
 
   const encoder = device.createCommandEncoder();
   const drawChild = (pass: GPURenderPassEncoder, pipeline: GPURenderPipeline) => {
@@ -414,7 +406,7 @@ export function drawFrame(renderer: RendererContext, world: World) {
   };
 
   for (const i of picture ? dueShades : []) {
-    const { pipelines, scenery, cars } = picture!;
+    const { pipelines, scenery } = picture!;
     const shade = encoder.beginRenderPass({
       label: `Shade ${i}`,
       colorAttachments: [],
@@ -429,7 +421,6 @@ export function drawFrame(renderer: RendererContext, world: World) {
     shade.setBindGroup(0, frameGroup);
     // Their own shadow is never far from them
     if (!i) drawChild(shade, pipelines.shades[i]!.child);
-    drawCars(shade, pipelines.shades[i]!.car, cars);
     const sight = createSight(frameData.subarray(at, at + 16));
     drawScenery(shade, pipelines, scenery, sight, frameData.subarray(CHILD, CHILD + 3), {
       shade: i,
@@ -466,8 +457,7 @@ export function drawFrame(renderer: RendererContext, world: World) {
   scene.setBindGroup(1, renderer.shadeGroup);
   drawChild(scene, pipelines.child);
   if (picture) {
-    const { pipelines, scenery, cars } = picture;
-    drawCars(scene, pipelines.solids.car, cars);
+    const { pipelines, scenery } = picture;
     drawScenery(scene, pipelines, scenery, sight, view.position, quality);
     drawGrass(scene, pipelines, scenery, layGrass(device.queue, scenery, sight, view.position));
     drawFoam(scene, pipelines, scenery, sight, view.position);
@@ -476,6 +466,7 @@ export function drawFrame(renderer: RendererContext, world: World) {
   }
   scene.setPipeline(pipelines.sky);
   drawFullscreen(scene);
+  if (picture) drawWire(scene, picture.pipelines, picture.scenery, sight, view.position);
   if (prints) {
     scene.setPipeline(pipelines.print);
     scene.setVertexBuffer(0, buffers.prints);

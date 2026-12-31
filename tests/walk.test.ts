@@ -16,7 +16,7 @@ import { runSchedule } from '../src/schedule.ts';
 import { Transform } from '../src/spatial/traits.ts';
 import { Land } from '../src/land/traits.ts';
 import type { WholeLand } from '../src/land/load.ts';
-import { soundCreek, traceShore } from '../src/land/roam.ts';
+import { limitAt, soundWater, traceShore } from '../src/land/roam.ts';
 import { finish } from '../src/stream/breather.ts';
 import { walkActions } from '../src/walk/actions.ts';
 import { PLACES, REST, START } from '../src/walk/config.ts';
@@ -41,7 +41,7 @@ async function scene(t: TestContext) {
 
 await test('the walk is on the real ground from end to end', async () => {
   const land = await readLand();
-  assert.ok(land.length > 900 && land.length < 980, `${land.length} m`);
+  assert.ok(land.length > 180 && land.length < 190, `${land.length} m`);
   let last = land.floorHeight(...land.pointAt(0));
   for (let along = 0.5; along < land.length; along += 0.5) {
     const [x, z] = land.pointAt(along);
@@ -50,10 +50,10 @@ await test('the walk is on the real ground from end to end', async () => {
     assert.ok(land.nearest(x, z, along).across < 1e-6);
     last = height;
   }
-  // The footbridge is well over the creek
-  const over = Array.from({ length: 60 }, (_, i) => land.pointAt(PLACES.bridge - 20 + i));
+  // The bridge is over the stream
+  const over = Array.from({ length: 20 }, (_, i) => land.pointAt(PLACES.bridge - 10 + i));
   const drop = Math.max(...over.map(([x, z]) => land.floorHeight(x, z) - land.groundHeight(x, z)));
-  assert.ok(drop > 2, `the bridge is ${drop} m up`);
+  assert.ok(drop > 0.6, `the bridge is ${drop} m up`);
 });
 
 await test('the child waits a moment, then follows the walk with nobody steering', async (t) => {
@@ -75,19 +75,34 @@ await test('the camera and the boy watch the ground until the color comes in', a
   const gaze = () => -player.get(Pose)!.matrices[partIndex('head') * 16 + 9]!;
   const opening = camera();
   assert.ok(opening < -0.35);
-  run(22, () => {
-    assert.ok(Math.abs(camera() - opening) < 0.02);
-    assert.ok(gaze() < -0.15);
-  });
-  assert.ok(world.get(Painting)!.lines > 0 && world.get(Painting)!.color === 0);
+  /** Walks on until the picture has come so far. */
+  const until = (isThere: () => boolean, each?: () => void) => {
+    for (let frames = 0; !isThere(); frames++) {
+      assert.ok(frames < 60 * 60, 'it never came so far');
+      run(1 / 60, each);
+    }
+  };
+  const painting = () => world.get(Painting)!;
+  until(
+    () => painting().color > 0,
+    () => {
+      assert.ok(Math.abs(camera() - opening) < 0.02);
+      assert.ok(gaze() < -0.15);
+    }
+  );
+  assert.ok(painting().lines > 0.4);
 
-  run(28);
+  until(() => painting().color > 0.5);
   const midway = camera();
-  assert.ok(midway > opening + 0.08 && midway < -0.2);
+  assert.ok(midway > opening + 0.03 && midway < -0.2, `${midway} and not ${opening}`);
   // The painted sky comes into view above the trees before the boy's coat fills in.
-  run(26);
-  assert.ok(camera() > 0.03 && gaze() > 0.04);
-  run(34);
+  let highest = -1;
+  until(
+    () => painting().child > 0.5,
+    () => (highest = Math.max(highest, camera()))
+  );
+  assert.ok(highest > 0 && gaze() > 0, `no higher than ${highest}`);
+  run(20);
   assert.ok(camera() > -0.1 && camera() < 0.04);
 });
 
@@ -108,11 +123,11 @@ await test('walking by hand keeps the lift until the player tilts the view', asy
   paintingActions(world).showStage(3);
   run(3);
   assert.equal(pitch(), aimed);
-  walkActions(world).goTo(PLACES.oaks);
+  walkActions(world).goTo(PLACES.bridge);
   assert.equal(pitch(), aimed);
 });
 
-await test('the view leans toward the creek on the left where it runs close by', async (t) => {
+await test('the view leans toward the pool on the left where it is close by', async (t) => {
   const { world, player, run } = await scene(t);
   const land = world.get(Land)!;
   const leanAt = (along: number) => {
@@ -129,11 +144,11 @@ await test('the view leans toward the creek on the left where it runs close by',
     return sum / count;
   };
   run(2);
-  const [byCreek, onStreet] = [leanAt(482), leanAt(740)];
-  assert.ok(byCreek > onStreet + 0.08 && byCreek < 0.5, `${byCreek} by it, ${onStreet} away from it`);
+  const [byPool, inWoods] = [leanAt(PLACES.shore), leanAt(150)];
+  assert.ok(byPool > inWoods + 0.08 && byPool < 0.5, `${byPool} by it, ${inWoods} away from it`);
 });
 
-await test('nothing is in the way, all the way to the palms', async (t) => {
+await test('nothing is in the way, all the way to the fork past the bridge', async (t) => {
   const { world, player, run } = await scene(t);
   const land = world.get(Land)!;
   let ahead = 0;
@@ -143,11 +158,11 @@ await test('nothing is in the way, all the way to the palms', async (t) => {
     const [x, y, z] = player.get(Transform)!.position;
     highest = Math.max(highest, Math.abs(y - land.floorHeight(x, z)));
   };
-  for (let from = START; from < land.length - REST - 1; from += 100) {
+  for (let from = START; from < land.length - REST - 1; from += 60) {
     walkActions(world).goTo(from);
     ahead = 0;
-    run(130, watch);
-    const goal = Math.min(from + 100, land.length - REST - 1);
+    run(80, watch);
+    const goal = Math.min(from + 60, land.length - REST - 1);
     assert.ok(ahead > goal, `stuck at ${ahead} m on the way to ${goal} m`);
   }
   assert.ok(highest < 0.3, `${highest} m off the ground`);
@@ -162,32 +177,29 @@ function leave(
   walkActions(world).goTo(along);
   player.set(Look, { yaw: world.get(Land)!.yawAt(along) + turn });
   world.set(MoveInput, { x: 0, y: 1, sprint: true });
-  run(38);
+  run(20);
   world.set(MoveInput, { x: 0, y: 0, sprint: false });
   return player.get(Transform)!.position;
 }
 
-await test('the child can go down to the creek anywhere along it, and stops at the water', async (t) => {
+await test('the child can go down the beach to the pool, and stops at the water', async (t) => {
   const walk = await scene(t);
   const land = walk.world.get(Land) as WholeLand;
-  const shore = finish(traceShore(land, soundCreek(land)));
-  for (let along = 60; along <= 540; along += 60) {
+  const shore = finish(traceShore(land, soundWater(land)));
+  for (const along of [32, 36, 40, 44]) {
     const [x, y, z] = leave(walk, along, Math.PI / 2);
     const away = Math.min(...shore.map(([a]) => Math.hypot(a[0] - x, a[2] - z)));
     assert.ok(away < 1.2, `${away} m from the water at ${along} m`);
-    const nearest = land.creek.reduce((a, b) =>
-      Math.hypot(b[0] - x, b[2] - z) < Math.hypot(a[0] - x, a[2] - z) ? b : a
-    );
-    assert.ok(land.groundHeight(x, z) > nearest[1] - 0.02, `in the water at ${along} m`);
+    assert.ok(land.groundHeight(x, z) > land.pools[0]!.level - 0.05, `in the water at ${along} m`);
     assert.ok(Math.abs(y - land.groundHeight(x, z)) < 0.15, `off the ground at ${along} m`);
   }
 });
 
-await test('the child can go up to the fence, and not behind it', async (t) => {
+await test('the child can go up to the fence along the pool, and not behind it', async (t) => {
   const walk = await scene(t);
   const { fences } = walk.world.get(Land)!;
-  for (let along = 155; along <= 535; along += 38) {
-    const [x, , z] = leave(walk, along, -Math.PI / 2);
+  for (let along = 70; along <= 114; along += 11) {
+    const [x, , z] = leave(walk, along, Math.PI / 2);
     let away = Infinity;
     for (const { points } of fences) {
       for (let i = 0; i < points.length - 1; i++) {
@@ -201,13 +213,18 @@ await test('the child can go up to the fence, and not behind it', async (t) => {
   }
 });
 
-await test('left alone by the creek the child looks at it for a while, then finds the way back', async (t) => {
+await test('left alone off the path the child looks around for a while, then finds the way back', async (t) => {
   const walk = await scene(t);
   const { world, run } = walk;
-  // The last is on the bank right below the footbridge
-  for (const along of [80, 255, 380, 547]) {
-    leave(walk, along, Math.PI / 2);
-    assert.ok(world.get(Walk)!.isOff);
+  // On the beach, and then among the trees on the other side
+  for (const [along, turn] of [
+    [36, Math.PI / 2],
+    [44, Math.PI / 2],
+    [66, -Math.PI / 2],
+    [165, -Math.PI / 2],
+  ] as const) {
+    leave(walk, along, turn);
+    assert.ok(world.get(Walk)!.isOff, `still on the path at ${along} m`);
     run(LINGER_DELAY / 1000 - 1);
     assert.ok(!world.has(Guidance), 'the child did not wait');
     let seconds = 0;
@@ -218,30 +235,18 @@ await test('left alone by the creek the child looks at it for a while, then find
   }
 });
 
-await test('the child can cut across the grass at the church, out to the street on the far side', async (t) => {
+await test('the child can go out on the Long Meadow, and no further than there is ground for', async (t) => {
   const walk = await scene(t);
   const { world, player, run } = walk;
-  // Straight for the corner by the crossing, and for College Avenue between there and the lot
-  for (const [toX, toZ] of [
-    [35, -211],
-    [80, -211],
-    [100, -211],
-  ] as const) {
-    walkActions(world).goTo(779);
-    world.set(MoveInput, { x: 0, y: 1, sprint: true });
-    run(60, () => {
-      const [x, , z] = player.get(Transform)!.position;
-      player.set(Look, { yaw: Math.atan2(x - toX, z - toZ) });
-    });
-    world.set(MoveInput, { x: 0, y: 0, sprint: false });
-    const [x, , z] = player.get(Transform)!.position;
-    assert.ok(Math.hypot(x - toX, z - toZ) < 2, `at ${x}, ${z} on the way to ${toX}, ${toZ}`);
-    assert.ok(z > -213.5, 'out in the street');
-    let seconds = 0;
-    while (world.get(Walk)!.across > 1.2) {
-      run(1);
-      assert.ok(++seconds < 240, `lost on the way back from ${toX}, ${toZ}`);
-    }
+  const land = world.get(Land)!;
+  const [x, , z] = leave(walk, PLACES.junction, -Math.PI / 2);
+  const { across } = land.nearest(x, z, PLACES.junction);
+  assert.ok(across > 25 && across <= limitAt(world.get(Walk)!.along, false) + 0.1, `${across} m out`);
+  assert.ok(Math.abs(player.get(Transform)!.position[1] - land.groundHeight(x, z)) < 0.15);
+  let seconds = 0;
+  while (world.get(Walk)!.across > 1.2) {
+    run(1);
+    assert.ok(++seconds < 240, 'lost on the way back from the meadow');
   }
 });
 
@@ -323,7 +328,7 @@ await test('walking draws the lines, then the color, and paints the child last',
   run(5);
   const start = world.get(Painting)!;
   assert.ok(start.lines === 0 && start.color === 0 && start.child === 0);
-  run(110, () => {
+  run(60, () => {
     const painting = world.get(Painting)!;
     for (const key of ['lines', 'color', 'child'] as const) {
       if (!seen[key] && painting[key] > 0.5) seen[key] = painting.walked;
@@ -332,7 +337,9 @@ await test('walking draws the lines, then the color, and paints the child last',
   assert.ok(seen.lines < seen.color && seen.color < seen.child);
   assert.ok(world.get(Painting)!.child > 0.98);
 
+  // Back on the white paper, for as long as it is held there
   paintingActions(world).showStage(0);
+  paintingActions(world).hold(0);
   run(5);
   const { lines, color, child } = world.get(Painting)!;
   assert.ok(lines < 0.05 && color < 0.01 && child < 0.01);
