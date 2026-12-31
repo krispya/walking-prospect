@@ -5,17 +5,18 @@ import type { LandMap } from './load.ts';
 /**
  * How far anyone can go to the left and to the right of the walk, in metres, from so many metres along it.
  * On the left that is past the edge of the pool and the fence, which stop them first. On the right it takes
- * in the bank under the elms and the near corner of the Long Meadow, and closes in where the woods begin.
+ * in the edge of the lawn, the bank under the elms and the near corner of the Long Meadow, and closes in where the woods begin.
  */
 const LIMITS: readonly (readonly [along: number, left: number, right: number])[] = [
   [0, 20, 30],
-  [30, 20, 38],
-  [60, 18, 44],
-  [78, 16, 36],
-  [92, 16, 20],
-  [125, 16, 16],
-  [150, 14, 14],
-  [185, 14, 14],
+  [57, 20, 30],
+  [87, 20, 38],
+  [117, 18, 44],
+  [135, 16, 36],
+  [149, 16, 20],
+  [182, 16, 16],
+  [207, 14, 14],
+  [242, 14, 14],
 ];
 
 /** How far to one side of the walk anyone can go, so many metres along it. */

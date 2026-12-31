@@ -13,6 +13,23 @@ const NAMES = [...LOOPS, ...SURFACES, 'splash', 'calls'] as const;
 export type SampleName = (typeof NAMES)[number];
 export type Samples = Partial<Record<SampleName, AudioBuffer>>;
 
+/** What they are saved as. The second is larger, and only asked for where the first cannot be read. */
+const KINDS = ['webm', 'mp3'] as const;
+
+async function loadSample(context: BaseAudioContext, name: SampleName) {
+  let failure: unknown;
+  for (const kind of KINDS) {
+    try {
+      const response = await fetch(`assets/sound/${name}.${kind}`, { priority: 'low' });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return await context.decodeAudioData(await response.arrayBuffer());
+    } catch (error) {
+      failure = error;
+    }
+  }
+  throw failure;
+}
+
 /** Fetches every recording. Each can be heard as soon as it is here, and is only missed if it fails. */
 export function loadSamples(
   context: BaseAudioContext,
@@ -21,9 +38,7 @@ export function loadSamples(
   return Promise.all(
     NAMES.map(async (name) => {
       try {
-        const response = await fetch(`assets/sound/${name}.mp3`, { priority: 'low' });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        onLoad(name, await context.decodeAudioData(await response.arrayBuffer()));
+        onLoad(name, await loadSample(context, name));
       } catch (error) {
         console.warn(`Could not load the sound of ${name}`, error);
       }

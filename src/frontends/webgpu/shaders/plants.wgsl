@@ -193,6 +193,11 @@ fn awayFrom(p: vec3f) -> f32 {
   return distance(p, whoLooks()) * frame.detail.x;
 }
 
+/** The same for the leaves of a tree in the open, which are as many as they are on a desk. */
+fn leavesFrom(p: vec3f, isLone: bool) -> f32 {
+  return awayFrom(p) / select(1.0, frame.detail.x, isLone);
+}
+
 fn whoLooks() -> vec3f {
   return select(frame.camera.xyz, frame.child.xyz, VIEW > 0u);
 }
@@ -210,6 +215,13 @@ fn grainOf(size: f32) -> f32 {
 /** The radius of the thinnest limb worth drawing. */
 fn finestLimb(away: f32) -> f32 {
   return max(select(0.0, away * 0.0004, frame.detail.y < 1e6), TWIGS[VIEW]);
+}
+
+/** How wide a pixel is out where something stands, in metres. */
+fn pixelAt(p: vec3f) -> f32 {
+  let view = frame.steadyViewProjection;
+  let zoom = length(vec3f(view[0].y, view[1].y, view[2].y));
+  return 2.0 * distance(p, frame.camera.xyz) / (zoom * frame.viewport.y);
 }
 
 // Whether each is a plain dab, for those too far off to tell the leaves of
@@ -262,7 +274,8 @@ fn leafVertex(
   @builtin(instance_index) instance: u32
 ) -> PlantOut {
   let middle = vec3f(AREA.x + f32(packed.x) / 64.0, f32(packed.y) / 256.0 - BELOW, AREA.y + f32(packed.z) / 64.0);
-  let kind = packed.w & 255u;
+  let kind = packed.w & (LONE - 1u);
+  let isLone = (packed.w & LONE) != 0u && VIEW == 0u;
   let size = f32(packed.w >> 8u) * 0.02;
   let around = unpack4x8snorm(facing).xyz;
   let state = unpack4x8unorm(more);
@@ -272,14 +285,15 @@ fn leafVertex(
   let looks = foliage(kind);
 
   // Fewer, larger dabs further off. The last of them shrinks away rather than going out.
-  let away = awayFrom(middle);
+  let away = leavesFrom(middle, isLone);
   // Whole clumps go too in the end, from the last in the block, and the rest grow to cover for them
   let share = clumpShare(away / grainOf(size)) * select(1.0, FAR_SHADE_SHARE, VIEW > 1u);
   let stays = saturate((1.2 * share - f32(more >> 16u) / 65535.0) / (0.2 * share));
   if (stays <= 0.0) { return hidden(); }
   // A shadow needs only a few of them, if each is larger. In the far one what is inside the crowns
   // throws most of it.
-  let most = f32(array<u32, 3>(LEAVES, SHADE_LEAVES, u32(LEAST_LEAF_DABS))[VIEW]);
+  let all = select(LEAVES, LONE_LEAVES, isLone);
+  let most = f32(array<u32, 3>(all, SHADE_LEAVES, u32(LEAST_LEAF_DABS))[VIEW]);
   let count = clamp(most * pow(15.0 / max(away, 15.0), 0.92), LEAST_LEAF_DABS, most);
   let kept = saturate(count - f32(leaf));
   let seed = hash1(instance * 61u + leaf * 7919u + 11u);
@@ -294,7 +308,7 @@ fn leafVertex(
   let level = r.y * 2.0 - 1.0;
   let ball = vec3f(cos(turn) * sqrt(1.0 - level * level), level * mix(1.0, 0.45, looks.level), sin(turn) * sqrt(1.0 - level * level));
   var foot = middle + (ball * pow(r.z, 0.4) * 0.66 + around * 0.12) * size;
-  let larger = sqrt(f32(LEAVES) / (count * min(1.0, 1.1 * share))) * kept * stays * mix(0.75, 1.25, s.x + 0.5);
+  let larger = sqrt(select(LEAFAGE.x, LEAFAGE.y, isLone) / (count * min(1.0, 1.1 * share))) * kept * stays * mix(0.75, 1.25, s.x + 0.5);
   // A bush is of a few clumps, with none behind them to fill in for the leaves that are left out
   let filled = 1.0 + 0.5 * smoothstep(20.0, 45.0, away) * f32(any(BUSH_STEMS == vec2u(twig >> 24u)));
   let normal = normalize(around * 0.9 + ball * 0.7 + s * 1.5 + vec3f(0.0, 0.35 + looks.level, 0.0));
@@ -303,7 +317,7 @@ fn leafVertex(
     // On a shoot of the twig: one at its tip, and then to one side and the other of it on the way back
     let shoot = shootOf(middle, size, around, twig, instance, leaf % SHOOTS, kind);
     let rank = leaf / SHOOTS;
-    let back = select((f32(rank) - 0.7 * r.x) / ceil(f32(LEAVES) / f32(SHOOTS)), 0.0, rank == 0u);
+    let back = select((f32(rank) - 0.7 * r.x) / ceil(f32(all) / f32(SHOOTS)), 0.0, rank == 0u);
     foot = mix(shoot.tip, shoot.foot, back * 0.85);
     let run = normalize(shoot.tip - shoot.foot);
     let hand = select(-1.0, 1.0, (rank & 1u) == 0u);
@@ -662,9 +676,10 @@ fn twigVertex(
   let middle = vec3f(AREA.x + f32(packed.x) / 64.0, f32(packed.y) / 256.0 - BELOW, AREA.y + f32(packed.z) / 64.0);
   let girth = f32(twig >> 24u) / 4000.0;
   let sight = select(TWIG_SIGHT * select(SHOOT_SIGHT, 1.0, part == 0u), STEM_SIGHT, part == 0u && girth > STEM);
-  let stays = 1.0 - smoothstep(0.55 * sight, sight, awayFrom(middle));
+  let away = leavesFrom(middle, (packed.w & LONE) != 0u);
+  let stays = 1.0 - smoothstep(0.55 * sight, sight, away);
   if (stays <= 0.0 || twig >> 24u == 0u) { return hidden(); }
-  let kind = packed.w & 255u;
+  let kind = packed.w & (LONE - 1u);
   let size = f32(packed.w >> 8u) * 0.02;
   var run = Shoot(middle + twigBack(twig), middle);
   var ends = vec2f(girth, max(girth * 0.65, 0.003));
@@ -678,7 +693,7 @@ fn twigVertex(
   let toEye = normalize(frame.camera.xyz - at);
   let side = normalize(cross(run.tip - run.foot + vec3f(0.0, 1e-4, 0.0), toEye) + vec3f(1e-5));
   // A little thicker than it is, further off, where its leaves would seem to hang in the air
-  let finest = min(awayFrom(middle), 26.0) * select(0.00035, 0.0006, part == 0u);
+  let finest = min(away, 26.0) * select(0.00035, 0.0006, part == 0u);
   let radius = max(mix(ends.x, ends.y, end), finest) * stays * clearOfClump(middle, twig);
   // It moves as the leaves on it do
   let p = at + side * hand * radius + windAt(at) * (0.12 + 0.25 * unpack4x8unorm(more).y) * 0.5 * min(1.0, size);
@@ -711,11 +726,16 @@ fn limbVertex(
   let at = mix(a, b, end);
   // A twig tapers away to nothing as it becomes too thin to see
   let finest = finestLimb(awayFrom(a));
-  let stays = select(1.0, smoothstep(finest * 0.8, finest * 1.3, f32(foot.w) / 8192.0), finest > 0.0);
+  let girth = f32(foot.w & ((1u << GIRTH_BITS) - 1u)) / 8192.0;
+  // The wood of a sapling counts as thicker than it is, for all of it not to go at once. See countedAs in detail.ts.
+  let counts = girth * select(1.0, exp2(0.5 * f32(foot.w >> GIRTH_BITS)), VIEW == 0u);
+  let stays = select(1.0, smoothstep(finest * 0.8, finest * 1.3, counts), finest > 0.0);
   // One that would be in the way tapers off to where it is, for the next to it not to end as if sawn
   let ends = vec2f(clearOfView(a), clearOfView(b));
   let clear = mix(ends.x, ends.y, end) * mix(1.0, clearOfLimb(a, b), min(ends.x, ends.y));
-  let radius = mix(f32(foot.w), f32(tip.w), end) / 8192.0 * stays * clear;
+  // What is left is a pixel wide at the least, or it would be drawn in pieces
+  let thinnest = select(0.0, 0.55 * pixelAt(at), VIEW == 0u && frame.detail.y < 1e6);
+  let radius = max(mix(girth, f32(tip.w) / 8192.0, end), thinnest) * stays * clear;
   let knot = 1.0 + 0.16 * (noise(at.xz * 1.9 + at.y * 1.3 + out_.xz * 0.7) - 0.5);
   // Each end is cut slantwise where another limb goes on from it, so that the two meet
   let cut = cutOf(select(more >> 8u, more >> 20u, index >= LIMB_SIDES), run);
@@ -728,7 +748,7 @@ fn limbVertex(
   out.normal = vec4f(out_, 0.62);
   out.color = vec4f(barkOf(kind) * mix(0.8, 1.15, noise(vec2f(angle * 4.0, at.y * 5.0))), 0.0);
   out.id = 36.0;
-  out.leaf = vec2f(f32(kind), f32(foot.w) / 8192.0);
+  out.leaf = vec2f(f32(kind), girth);
   return out;
 }
 

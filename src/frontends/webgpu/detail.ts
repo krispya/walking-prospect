@@ -48,8 +48,17 @@ export const isMassDab = (away: number, sparse: number) =>
 export const finestLimb = (away: number, sparse: number) =>
   Number.isFinite(sparse) ? away * 0.0004 : 0;
 
+/**
+ * What is left out by that is the twigs of a large tree, but it would be all of a sapling. So the wood of
+ * one with a thinner trunk than this counts as if it were scaled up to it, by powers of the root of two.
+ */
+export const TRUNK = 0.12;
+export const MOST_COUNTED = 7;
+export const countedAs = (radius: number) =>
+  Math.min(MOST_COUNTED, Math.max(0, Math.round(2 * Math.log2(TRUNK / radius))));
+
 /** How far off a twig shows, and the shoots that its leaves are on, which are thinner. */
-export const twigSight = (sparse: number) => (Number.isFinite(sparse) ? 0.75 * sparse : 42);
+export const twigSight = (sparse: number) => (Number.isFinite(sparse) ? 1.2 * sparse : 42);
 export const SHOOT_SIGHT = 0.55;
 /**
  * The same for a twig that others are on, and for the stems of a bush. Where less is drawn that would

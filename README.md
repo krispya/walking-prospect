@@ -2,7 +2,7 @@
 
 A walk round the Upper Pool in Prospect Park, Brooklyn, on a rainy day in the first week of May. It runs in a browser with WebGPU, on a computer or a phone. An iPhone needs iOS 26 or later. It is made with the engine of [Walking in the Rain](https://github.com/krispya/walking-in-the-rain).
 
-A child walks down a path in the rain. At first there is only white paper, their footsteps, and the shape the rain makes as it breaks on them. As they go on, the world is drawn in around them in pencil, then the color runs out over it, and last of all the child is painted too. It is a real path, 185 meters of it: past Dog Beach to where the paths meet at the corner of the Long Meadow, along the shore under the oaks and elms, and over the Fallkill Bridge to the fork in the woods.
+A child walks down a path in the rain. At first there is only white paper, their footsteps, and the shape the rain makes as it breaks on them. As they go on, the world is drawn in around them in pencil, then the color runs out over it, and last of all the child is painted too. All of that happens under the trees, so that the picture is whole by the time they come out by the water. It is a real path, 241 meters of it: along the lawn and the Lower Pool, under the old elms, past Dog Beach to where the paths meet at the corner of the Long Meadow, along the shore under the oaks and elms, and over the Fallkill Bridge to the fork in the woods.
 
 Leave the controls alone and the child walks by themselves. At the end the rain washes the picture away and it begins again.
 
@@ -18,7 +18,7 @@ The walk starts without sound. The loudspeaker in the top right corner turns it 
 
 The screen stays on while the walk is open, once you have touched it. To play with no browser round the picture, add the page to your home screen: in Safari, Share and then Add to Home Screen.
 
-Add `?stage=3` to the address to start further into the painting, `?at=98` to start so many metres along the walk, and `?stats` to see the frame rate.
+Add `?stage=3` to the address to start further into the painting, `?at=155` to start so many metres along the walk, and `?stats` to see the frame rate.
 
 ## Running it
 
@@ -36,8 +36,10 @@ The files in `public/assets` are made by the scripts in `scripts`. After `script
 The walk starts before most of it is here. Each part is asked for when the one before it has come:
 
 1. The child, the shape of the ground in rough and where the walk begins in full, about half a megabyte with the code. The page asks for these before its script has arrived, and the child sets out on white paper.
-2. The rest of the ground, the grass and the trees within 80 m of the start, about 0.9 MB. Then the first lines are drawn.
+2. The rest of the ground, the grass and the trees within 80 m of the start, about 0.6 MB. Then the first lines are drawn.
 3. All the other trees, and last the color of the ground, about 1 MB.
+
+The sound is another 1.2 MB, and is heard as it comes. Whatever is far from the walk is stored more coarsely than what is beside it: `scripts/pack.ts` says how much.
 
 The lines spread out from the child as they walk, and are held back to where all the trees have come, so none is seen to appear. The color waits for everything. Once it is all here, the light that comes up off the ground is worked out for every metre of it, from its color and the shadows that lie on it, for a fence to be green at the foot where it stands in grass. The sun does not move, so that is done once, in `src/frontends/webgpu/soil.ts`. What there is to work out goes a few milliseconds at a time, with frames in between. The code for this is in `src/stream` and `src/flora/nearby.ts`.
 

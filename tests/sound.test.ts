@@ -167,8 +167,14 @@ await test('touching the picture starts the sound, unless it was turned off by h
 });
 
 await test('every recording is there, and small enough to fetch while walking', () => {
+  let all = 0;
   for (const name of [...LOOPS, ...SURFACES, 'splash', 'calls']) {
-    const { size } = statSync(new URL(`../public/assets/sound/${name}.mp3`, import.meta.url));
-    assert.ok(size > 20 * 1024 && size < 380 * 1024, `${name} is ${size} bytes`);
+    const sizeAs = (kind: string) =>
+      statSync(new URL(`../public/assets/sound/${name}.${kind}`, import.meta.url)).size;
+    const size = sizeAs('webm');
+    assert.ok(size > 15 * 1024 && size < 240 * 1024, `${name} is ${size} bytes`);
+    assert.ok(size < sizeAs('mp3'), `${name} is smaller the old way`);
+    all += size;
   }
+  assert.ok(all < 1300 * 1024, `${all} bytes in all`);
 });

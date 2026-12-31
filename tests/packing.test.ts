@@ -170,7 +170,7 @@ await test('a phone has little to download before the child is there, and before
   const ground = land(['ground.bin', 'cover.bin', 'damp.bin']);
   const lines = zipped([...ground, ...land(['leaves-near.bin', 'limbs-near.bin'])]);
   const later = zipped(land(['leaves-far.bin', 'limbs-far.bin', 'tone.webp']));
-  assert.ok(first < 190, `${first.toFixed(0)} KB before the child is there`);
-  assert.ok(lines < 1450, `${lines.toFixed(0)} KB while the paper is white`);
-  assert.ok(later < 2300, `${later.toFixed(0)} KB while it is drawn`);
+  assert.ok(first < 150, `${first.toFixed(0)} KB before the child is there`);
+  assert.ok(lines < 700, `${lines.toFixed(0)} KB while the paper is white`);
+  assert.ok(later < 1150, `${later.toFixed(0)} KB while it is drawn`);
 });

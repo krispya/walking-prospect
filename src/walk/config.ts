@@ -9,7 +9,7 @@ export const OFF_PATH = 2.5;
 export const ON_PATH = 1.2;
 
 /**
- * Places along the walk to go straight to, in metres: the beach for dogs, where the paths meet, the shore
+ * Places along the walk to go straight to, in metres: the beach for dogs, where it comes out of the trees, where the paths meet, the shore
  * under the trees, and just short of the bridge over the Fallkill.
  */
-export const PLACES = { beach: 26, junction: 60, shore: 98, bridge: 134 } as const;
+export const PLACES = { beach: 83, junction: 117, shore: 155, bridge: 191 } as const;

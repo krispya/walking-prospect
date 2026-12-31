@@ -76,6 +76,11 @@ function packWay(x: number, y: number, z: number) {
 
 /** Limbs as LIMB_LAYOUT has them, in numbers of two bytes. */
 export const LIMB_WORDS = 10;
+/**
+ * No trunk is so thick that its radius fills its number. What is over is how much thicker a limb counts as
+ * when some are left out. See countedAs in detail.ts.
+ */
+export const GIRTH_BITS = 13;
 /** The thinnest limb whose joints anybody sees, in the units of LIMB_LAYOUT. */
 const JOINED = 0.025 * 8192;
 /** The cosine of the sharpest turn that two limbs are joined at. Past it one comes out of the side of the other. */

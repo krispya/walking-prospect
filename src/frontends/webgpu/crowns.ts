@@ -33,6 +33,51 @@ const WITHIN = 0.8;
 const COVERED = 0.4;
 
 /**
+ * With fewer clumps of leaves than this round it, its own among them, a tree stands in the open. There is
+ * nothing behind it to fill in for what is left out, so it falls to pieces where one in the woods would not.
+ * It is drawn as it is on a desk, however coarse the rest is.
+ */
+const OPEN = 90;
+/** What is added to the kind of a clump of leaves on one. */
+export const LONE = 128;
+/** Metres to each side of the middle of a crown that others are looked for in. */
+const AROUND = 6;
+
+/** Which clumps of a block are on trees that stand in the open. */
+export function findLone(
+  { x, z, kind, tree }: Record<'x' | 'z' | 'kind' | 'tree', ArrayLike<number>>,
+  first: number,
+  count: number,
+  /** Steps to a metre that the places are in. */
+  steps: number
+) {
+  type Crown = { x: number; z: number; n: number };
+  const crowns = new Map<number, Crown>();
+  const ownerOf = (i: number) => kind[i]! | (tree[i]! << 8);
+  const clumps: number[] = [];
+  for (let i = first; i < first + count; i++) {
+    if (HERBS.has(kind[i]!)) continue;
+    clumps.push(i);
+    let crown = crowns.get(ownerOf(i));
+    if (!crown) crowns.set(ownerOf(i), (crown = { x: 0, z: 0, n: 0 }));
+    crown.x += x[i]!;
+    crown.z += z[i]!;
+    crown.n++;
+  }
+  const lone = new Set<number>();
+  for (const [owner, crown] of crowns) {
+    if (crown.n >= OPEN) continue;
+    const [mx, mz, room] = [crown.x / crown.n, crown.z / crown.n, AROUND * steps];
+    let around = 0;
+    for (const i of clumps) {
+      if (Math.abs(x[i]! - mx) < room && Math.abs(z[i]! - mz) < room && ++around >= OPEN) break;
+    }
+    if (around < OPEN) lone.add(owner);
+  }
+  return (i: number) => lone.has(ownerOf(i));
+}
+
+/**
  * Gathers the clumps of a block into masses. Records are read and written as LEAF_LAYOUT has them, but
  * that the size of a mass is its radius, and how large its clumps are is where a clump has its twig.
  */

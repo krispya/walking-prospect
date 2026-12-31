@@ -8,11 +8,14 @@
 // writes public/assets.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
+import { MeshoptEncoder } from 'meshoptimizer/encoder';
 import { GOES_ON } from '../src/flora/limbs.ts';
 import { readPlanting, type Block } from '../src/flora/load.ts';
 import { findNearby } from '../src/flora/nearby.ts';
 import { countApart, findOpening, OPENING, type Survey } from '../src/land/load.ts';
 import { writeColumns, type Plan } from './columns.ts';
+
+await MeshoptEncoder.ready;
 
 const raw = new URL('raw/', import.meta.url);
 const assets = new URL('../public/assets/', import.meta.url);
@@ -37,6 +40,30 @@ const field = (words: ArrayLike<number>, stride: number, at: number, coarser = (
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const over = (step: number) => (v: number) => Math.round(v / step);
 
+/**
+ * How far a place is from the walk, in meters. Nobody gets far from it, so what is a long way off need not be
+ * told as finely.
+ */
+function awayFromWalk(x: number, z: number) {
+  let least = Infinity;
+  for (let i = 0; i < survey.route.length; i += 3) {
+    const [a, b] = survey.route[i]!;
+    least = Math.min(least, (a - x) ** 2 + (b - z) ** 2);
+  }
+  return Math.sqrt(least);
+}
+/** Picks what will do so far from the walk. Each choice but the last goes with how far it is good for. */
+function byDistance(away: number, choices: readonly (readonly [value: number, reach?: number])[]) {
+  return choices.find(([, reach = Infinity]) => away < reach)![0];
+}
+/** The nearest of the numbers that lie so far apart. */
+const snap = (value: number, step: number) => Math.round(value / step) * step;
+/** The same out of so many, from the first to the last of them. */
+const snapTo = (value: number, most: number, levels: number) =>
+  levels > most
+    ? value
+    : Math.round((Math.round((value / most) * (levels - 1)) * most) / (levels - 1));
+
 /** Interleaves the bits of a place, so that sorting by it puts neighbors together. */
 function placeInLine(x: number, y: number, z: number) {
   let line = 0;
@@ -45,13 +72,13 @@ function placeInLine(x: number, y: number, z: number) {
   return line;
 }
 
-/** The records of each block in turn, with those that are near each other close together. */
-function sortByPlace(blocks: Block[], [x, y, z]: number[][]) {
+/** The records of each block in turn, a tree at a time, with those that are near each other close together. */
+function sortByPlace(blocks: Block[], [x, y, z]: number[][], tree: number[]) {
   const order: number[] = [];
   for (const [, first, count] of blocks) {
     const line = Array.from({ length: count }, (_, i) => first + i)
       .map((i) => ({ i, at: placeInLine(x![i]!, y![i]!, z![i]!) }))
-      .toSorted((a, b) => a.at - b.at || a.i - b.i);
+      .toSorted((a, b) => tree[a.i]! - tree[b.i]! || a.at - b.at || a.i - b.i);
     order.push(...line.map(({ i }) => i));
   }
   return (values: number[]) => order.map((i) => values[i]!);
@@ -187,7 +214,10 @@ const plain: Plan['guesses'] = [['none'], ['before', 1]];
 // ---- The height of the ground, in steps of two millimeters. What somebody walks on before that is here is
 // a file of its own: a point every few meters, and all of them where the walk begins
 {
-  const heights = Array.from(new Uint16Array(read('land/ground.bin')), over(2));
+  const heights = Array.from(new Uint16Array(read('land/ground.bin')), (v, i) => {
+    const [x, z] = [survey.area.west + (i % columns), survey.area.north + Math.floor(i / columns)];
+    return snap(Math.round(v / 2), byDistance(awayFromWalk(x, z), [[1, 45], [4, 90], [10]]));
+  });
   save('land/ground.bin', [{ values: heights, bytes: 2, guesses: [['around', columns]] }]);
   const { i, j, wide, deep } = findOpening(survey);
   const [across, down] = [countApart(columns), countApart(survey.area.rows)];
@@ -209,10 +239,19 @@ const plain: Plan['guesses'] = [['none'], ['before', 1]];
 // how thick with grass
 const cover = new Uint8Array(read('land/cover.bin'));
 const wide = (columns - 1) * 2;
+/** How finely each is told, by how far off it is. */
+const farOff = (wide: number, apart: number) => (i: number) =>
+  awayFromWalk(
+    survey.area.west + ((i % wide) + 0.5) * apart,
+    survey.area.north + (Math.floor(i / wide) + 0.5) * apart
+  );
+const awayAt = Float32Array.from({ length: cover.length / 4 }, (_, i) => farOff(wide, 0.5)(i));
 save(
   'land/cover.bin',
   [0, 1, 2, 3].map((k) => ({
-    values: field(cover, 4, k),
+    values: field(cover, 4, k).map((v, i) =>
+      Math.min(255, snap(v, byDistance(awayAt[i]!, [[1, 45], [6, 90], [20]])))
+    ),
     bytes: 1,
     guesses: [
       ['around', wide],
@@ -222,6 +261,7 @@ save(
   }))
 );
 const damp = new Uint8Array(read('land/damp.bin'));
+const dampAway = Float32Array.from({ length: damp.length / 3 }, (_, i) => farOff(columns - 1, 1)(i));
 save(
   'land/damp.bin',
   [0, 1, 2, 3].map((k) => ({
@@ -231,13 +271,15 @@ save(
     values: field(damp, 3, k % 3, (v) => {
       if (k === 3) return 0;
       return k === 2 ? Math.round(v / 17) * 4 : Math.min(63, Math.round(v / 4));
-    }),
+    }).map((v, i) =>
+      k > 1 ? v : Math.min(63, snap(v, byDistance(dampAway[i]!, [[1, 45], [2, 90], [4]])))
+    ),
     bytes: 1,
     guesses: [['around', columns - 1]],
   }))
 );
 
-// ---- Clumps of leaves, to the nearest sixteenth of a meter
+// ---- Clumps of leaves, to the nearest sixteenth of a meter. Those further off are larger, and need it less
 {
   const words = new Uint16Array(read('land/leaves.bin'));
   const bytes = new Uint8Array(words.buffer);
@@ -247,18 +289,32 @@ save(
     field(words, 8, 1, over(16)),
     field(words, 8, 2, over(4)),
   ];
-  const sort = sortByPlace(planting.leaves, place);
+  const tree = field(bytes, 16, 12);
+  const sort = sortByPlace(planting.leaves, place, tree);
   const level = (v: number) => Math.round((v * 31) / 255);
+  const away = place[0]!.map((x, i) =>
+    awayFromWalk(survey.area.west + x / 16, survey.area.north + place[2]![i]! / 16)
+  );
+  const coarser = (values: number[]) =>
+    values.map((v, i) => snapTo(v, 31, byDistance(away[i]!, [[32, 15], [11, 45], [7, 100], [5]])));
   saveApart('leaves', planting.leaves, nearby.leaves, [
-    ...place.map((values): Plan => ({ values: sort(values), bytes: 2, guesses: plain })),
+    ...place.map((values): Plan => ({
+      values: sort(
+        values.map((v, i) => snap(v, byDistance(away[i]!, [[1, 15], [2, 45], [4, 100], [8]])))
+      ),
+      bytes: 2,
+      guesses: plain,
+    })),
     // Its species, how large, which way it faces, how open to the sky, which tree and how far up it
     ...[
       field(bytes, 16, 6),
       field(bytes, 16, 7),
-      ...[8, 9, 10].map((at) => field(signed, 16, at, (v) => Math.round(((v + 127) * 31) / 254))),
-      field(bytes, 16, 11, level),
-      field(bytes, 16, 12),
-      field(bytes, 16, 13, level),
+      ...[8, 9, 10].map((at) =>
+        coarser(field(signed, 16, at, (v) => Math.round(((v + 127) * 31) / 254)))
+      ),
+      coarser(field(bytes, 16, 11, level)),
+      tree,
+      coarser(field(bytes, 16, 13, level)),
     ].map((values): Plan => ({ values: sort(values), bytes: 1, guesses: plain })),
   ]);
 }
@@ -295,6 +351,22 @@ save(
     tip![i] = Math.min(tip![i]!, Math.max(SHARP, Math.round(girth * 0.3)));
   }
   console.log(loose, 'limbs tapered off');
+  // Where two meet they still do, for both go by how far off that place is
+  for (const ends of [from!, to!]) {
+    for (const i of foot!.keys()) {
+      const [x, y, z] = ends.map((axis) => axis[i]!) as [number, number, number];
+      const away = awayFromWalk(survey.area.west + x / 32, survey.area.north + z / 32);
+      for (const [k, v] of [x, y, z].entries())
+        ends[k]![i] = snap(v, byDistance(away, [[1, 30], [2, 70], [4]]));
+      const girths = ends === from ? foot! : tip!;
+      // In steps of so much of itself, which is all that can be told of it
+      if (away > 30 && girths[i]!)
+        girths[i] = Math.max(
+          1,
+          Math.round(1.12 ** Math.round(Math.log(girths[i]!) / Math.log(1.12)))
+        );
+    }
+  }
   // One that the next goes on from is not told where it ends
   for (const [, first, count] of planting.limbs) {
     for (let i = first; i < first + count - 1; i++) {
@@ -317,12 +389,17 @@ save(
 // ---- The child, to a tenth of a millimeter
 for (const name of ['child', 'child-light']) {
   const file = read(`child/${name}.bin`);
-  const [vertexCount, indexCount] = new Uint32Array(file, 0, 2) as unknown as [number, number];
+  const vertexCount = new Uint32Array(file, 0, 1)[0]!;
   const size = vertexCount * 24;
   const floats = new Float32Array(file, 8, size / 4);
   const shorts = new Uint16Array(file, 8, size / 2);
   const bytes = new Uint8Array(file, 8, size);
-  const indices = new Uint32Array(file, 8 + size, indexCount);
+  const indices = new Uint32Array(file.slice(8 + size));
+  // Triangles next to each other share corners, so go from each to one beside it. The corners get new
+  // numbers on the way, and are given their own back
+  const [renamed] = MeshoptEncoder.reorderMesh(indices, true, true);
+  const names = new Map(Array.from(renamed, (to, from) => [to, from]));
+  for (const [i, index] of indices.entries()) indices[i] = names.get(index)!;
   // Corners in the order they are used, so that each index is near the last
   const places = new Map<number, number>();
   const used = Array.from(indices, (index) => {

@@ -84,13 +84,19 @@ def rounded(x, top=0.89):
     return y
 
 
-def save(name, x, kilobits):
+def save(name, x, kilobits, opus=56):
+    """Writes it as Opus, and larger as MP3 for a browser that cannot read that.
+
+    At these rates the Opus of rain is nearer to the recording than the MP3 is, band by band."""
     OUT.mkdir(parents=True, exist_ok=True)
-    path = OUT / f"{name}.mp3"
-    command = ["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ac", str(x.shape[1]), "-ar", str(RATE), "-i", "-",
-               "-map_metadata", "-1", "-c:a", "libmp3lame", "-b:a", f"{kilobits}k", str(path)]
-    subprocess.run(command, input=rounded(x).astype(np.float32).tobytes(), check=True)
-    print(f"{name}: {len(x) / RATE:.2f} s, {x.shape[1]} ch, {20 * np.log10(level(x)):.1f} dB, {path.stat().st_size // 1024} KB")
+    sizes = []
+    for end, how in ("webm", ["libopus", "-fflags", "+bitexact", "-vbr", "constrained", "-b:a", f"{opus}k"]), ("mp3", ["libmp3lame", "-b:a", f"{kilobits}k"]):
+        path = OUT / f"{name}.{end}"
+        command = ["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ac", str(x.shape[1]), "-ar", str(RATE), "-i", "-",
+                   "-map_metadata", "-1", "-c:a", *how, str(path)]
+        subprocess.run(command, input=rounded(x).astype(np.float32).tobytes(), check=True)
+        sizes.append(f"{path.stat().st_size // 1024} KB")
+    print(f"{name}: {len(x) / RATE:.2f} s, {x.shape[1]} ch, {20 * np.log10(level(x)):.1f} dB, {' or '.join(sizes)}")
 
 
 def save_loop(name, y, loudness, kilobits):
@@ -216,7 +222,7 @@ def save_steps(name, chosen):
         take[-tail:] *= np.linspace(1, 0, tail) ** 2
     y = np.concatenate(chosen)
     y *= 10 ** (-22 / 20) / level(y)
-    save(name, y[:, None], 80)
+    save(name, y[:, None], 80, 40)
 
 
 # Start and length in seconds. Keep whole-second loops of different lengths.

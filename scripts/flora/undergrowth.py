@@ -130,7 +130,8 @@ def shrubs(grove, kin, canopy, struck):
     prepare(keep_off)
     taken = []
     west, south, east, north = walk.buffer(38).bounds
-    for a, b in zip(rng.uniform(west, east, 5200), rng.uniform(south, north, 5200)):
+    many = round((east - west) * (north - south) * 0.145)
+    for a, b in zip(rng.uniform(west, east, many), rng.uniform(south, north, many)):
         r, c = cells(a, b)
         away, wet = land.from_route[r, c], land.from_water[r, c]
         if away > 38 or away < 2.9 or land.pool[r, c] or land.meadow[r, c] or wet < 1.3 or contains_xy(keep_off, a, b) or contains_xy(place.UNDER_ELMS, a, b) or contains_xy(place.WEDGE, a, b) and rng.random() < 0.9:

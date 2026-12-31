@@ -67,6 +67,7 @@ It is the first week of May. In Brooklyn the leaves are then about half grown an
 ## Less sure
 
 - **The film is of 2013.** The paths, fences and bridge are taken to be as they were then, but where the later pictures from the air show otherwise. The slabs of the beach are from those.
+- **The first 57 meters are not in the film.** The path, the lawns and the shore of the Lower Pool there are from the photograph of 2024, and the trees from the count. A thin line along the water side of the path is taken to be the same fence as further on.
 - **The falls** are under leaves in every picture from the air. How they come down is from the lidar, and the rocks on them are made up.
 - **The bed of the pool** was not measured. It slopes from the shore as the beach does.
 - **The shrubs** are the kinds that grow there, but where each one stands is made up.

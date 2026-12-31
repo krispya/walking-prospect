@@ -2,7 +2,7 @@ import { PARTS } from '../../../body/traits.ts';
 import { BELOW, type Survey } from '../../../land/load.ts';
 import { EVERYTHING, RUNNING } from '../../../painting/config.ts';
 import { RAINED } from '../frame.ts';
-import { faceAround, LEAST_MASS_DABS, MASS_DABS } from '../crowns.ts';
+import { faceAround, LEAST_MASS_DABS, LONE, MASS_DABS } from '../crowns.ts';
 import {
   CLUMP,
   FAR_SHADE_SHARE,
@@ -18,11 +18,11 @@ import {
 import { kindConstants } from '../meshes/builder.ts';
 import { mossLayers } from '../meshes/creek.ts';
 import { DROPS, RING_SIDE, RING_SIGHT, RING_SQUARE } from '../meshes/rings.ts';
-import { LIMB_SIDES } from '../meshes/plants.ts';
+import { GIRTH_BITS, LIMB_SIDES } from '../meshes/plants.ts';
 import { LEVELS, SHORE_SIDES } from '../meshes/shore.ts';
 import { WIRE_HIGH } from '../meshes/structures.ts';
 import { BURST_SIDE } from '../pipelines.ts';
-import type { Quality } from '../quality.ts';
+import { FULL, type Quality } from '../quality.ts';
 import { SHAPES, SPRIGS, TUFTS, WIDTHS } from '../sprigs.ts';
 import { BUSH_STEMS } from '../twigs.ts';
 import { findReach } from '../water/bed.ts';
@@ -56,7 +56,20 @@ export type Shaders = ReturnType<typeof writeShaders>;
 /** Tells the shaders all that is known about the land and the tier before they are compiled. */
 export function writeShaders(
   { area, creek: course, decks, pools }: Survey,
-  { samples, shadeSize, leaves, shadeLeaves, blades, tile, steps, sparse, coarse, stream }: Quality,
+  {
+    samples,
+    shadeSize,
+    leaves,
+    shadeLeaves,
+    loneLeaves,
+    leafage,
+    blades,
+    tile,
+    steps,
+    sparse,
+    coarse,
+    stream,
+  }: Quality,
   /** The radius of a limb too thin to leave a mark on each of the shadow maps. */
   twigs: readonly number[]
 ) {
@@ -97,6 +110,10 @@ export function writeShaders(
     `const SAMPLES: u32 = ${samples}u;`,
     `const SHADE_SIZE: f32 = ${shadeSize}.0;`,
     `const LEAVES: u32 = ${leaves}u;`,
+    `const LONE_LEAVES: u32 = ${loneLeaves}u;`,
+    `const LEAFAGE = vec2f(${leafage}, ${FULL.leafage});`,
+    `const LONE: u32 = ${LONE}u;`,
+    `const GIRTH_BITS: u32 = ${GIRTH_BITS}u;`,
     `const BLADES: u32 = ${blades}u;`,
     `const TILE: u32 = ${tile}u;`,
     `const LAST_BLADE: f32 = ${LAST_BLADE};`,

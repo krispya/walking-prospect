@@ -112,7 +112,7 @@ worn = drawn(place.WORN)
 # ---- The water. The lidar has the top of it, so the bed under that is made: a shelf of mud, and then deep
 
 islet = Polygon(next(p for number, _, p in ways if number == place.ISLET))
-lower = next(Polygon(p).buffer(0) for _, t, p in ways if t.get("name") == "Lower Pool")
+lower = next(Polygon(p).buffer(0) for _, t, p in ways if t.get("name") == "Lower Pool").difference(place.LOWER_BANK)
 pools = unary_union([place.POOL.difference(islet), lower.difference(place.POOL.buffer(0.5))])
 in_pool = drawn([pools])
 from_shore = nd.gaussian_filter(nd.distance_transform_edt(in_pool) - nd.distance_transform_edt(~in_pool), 0.8) * CELL
@@ -191,7 +191,6 @@ leafy[low[contains_xy(bridge.buffer(0.6), x[low], y[low])]] = False
 
 # ---- What grows on it
 
-meadow = drawn([place.MEADOW, place.WEDGE])
 # The walk, four points to the meter, and how high the path is, which between the ends of the bridge is not the ground
 way = np.concatenate([np.linspace(a, b, 5)[:-1] for a, b in zip(route[:-1], route[1:])])
 landings = [max(float(height_at(*p)), place.FALLKILL_LEVEL + place.BRIDGE_CLEAR - 0.2) for p in place.BRIDGE]
@@ -202,7 +201,7 @@ on_bridge = (across > 0) & (across < 1)
 way_high = np.where(on_bridge, arch(across), height_at(way[:, 0], way[:, 1]))
 
 land = Land(x=x, y=y, tall=tall, row=row, col=col, leafy=leafy, ground=ground, green=green, from_route=from_route, from_water=from_water, pool=bed_of, islet=drawn([islet]),
-            meadow=drawn([place.MEADOW]), bare=worn | trail, paved=paved, route=route, way=way, way_high=way_high)
+            meadow=drawn([place.MEADOW, *place.LAWNS]), bare=worn | trail, paved=paved, route=route, way=way, way_high=way_high)
 planting = plant(land, rng)
 print(len(planting.limbs), "limbs, and", planting.loose, "clumps that nothing held")
 
@@ -236,14 +235,15 @@ tone = filled(((rgb - 0.10) / 0.62).clip(0, 1))
 grown = ((filled(green[..., None], seen, 1.6)[..., 0] - 0.02) / 0.22).clip(0, 1)
 # The meadow is mown and fed, and the wedge between the paths is mown when somebody gets to it. Under the elms it is thin
 lawn = nd.gaussian_filter(drawn([place.MEADOW]).astype(np.float32), 1.2)
+trodden = nd.gaussian_filter(drawn(place.LAWNS).astype(np.float32), 1.2)
 rough = nd.gaussian_filter(drawn([place.WEDGE]).astype(np.float32), 1.2)
 elms = nd.gaussian_filter(drawn([place.UNDER_ELMS]).astype(np.float32), 1.2)
-lush = (lawn * (0.62 + 0.38 * grown) + rough * (0.3 + 0.24 * grown) + elms * 0.3 * grown).clip(0, 1)
-sward = (lawn * (0.62 + 0.38 * grown) + rough * (0.35 + 0.4 * grown) + elms * (0.12 + 0.5 * grown)).clip(0, 1) * (1 - 0.8 * nd.gaussian_filter(worn.astype(np.float32), 0.8))
+lush = (lawn * (0.62 + 0.38 * grown) + trodden * (0.42 + 0.5 * grown) + rough * (0.3 + 0.24 * grown) + elms * 0.3 * grown).clip(0, 1)
+sward = (lawn * (0.62 + 0.38 * grown) + trodden * (0.36 + 0.56 * grown) + rough * (0.35 + 0.4 * grown) + elms * (0.12 + 0.5 * grown)).clip(0, 1) * (1 - 0.8 * nd.gaussian_filter(worn.astype(np.float32), 0.8))
 (RAW / "cover.bin").write_bytes(np.stack([edge(trail, trails), edge(road, asphalt), edge(slab, slabs), edge(bed_of)], -1).astype(np.uint8).tobytes())
 # These change slowly, so a point for every metre will do
 (RAW / "damp.bin").write_bytes(np.round(np.stack([halved(v[..., None])[..., 0] for v in (lush, shaded, sward)], -1) * 255).clip(0, 255).astype(np.uint8).tobytes())
-Image.fromarray(np.round(tone * 255).astype(np.uint8)).save(OUT / "tone.webp", quality=88, method=6)
+Image.fromarray(np.round(tone * 255).astype(np.uint8)).save(OUT / "tone.webp", quality=80, method=6)
 
 fences = [("mesh", line) for line in place.FENCES] + [("cable", line) for line in place.CABLES]
 crowded = [(round(a), round(b)) for kind_, line in fences if kind_ == "mesh" for a, b in LineString(line).segmentize(0.5).coords if LineString(route).distance(Point(a, b)) < 1.7]

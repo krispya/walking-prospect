@@ -8,6 +8,7 @@
 *.mov binary
 *.mp4 binary
 *.mp3 binary
+*.webm binary
 *.flv binary
 *.fla binary
 *.wav binary

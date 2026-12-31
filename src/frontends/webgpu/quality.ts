@@ -55,8 +55,12 @@ export type Quality = {
   sprigSize: 128 | 256;
   /** The most dabs of leaf round a point the lidar struck, and blades of grass in a tuft. */
   leaves: number;
-  /** The same in the shadow map near the child. */
+  /** The most dabs in the shadow map near the child. */
   shadeLeaves: number;
+  /** How many small dabs' worth of leaf there is round a point, however few it is painted in. */
+  leafage: number;
+  /** The most dabs round a point of a tree that stands in the open. See findLone in crowns.ts. */
+  loneLeaves: number;
   blades: number;
   /** The grass in rings round the eye, coarser further out. */
   lawns: readonly Lawn[];
@@ -106,7 +110,9 @@ export const FULL: Quality = {
   shadeSize: 2048,
   sprigSize: 256,
   leaves: 26,
+  leafage: 26,
   shadeLeaves: 13,
+  loneLeaves: 26,
   blades: 8,
   lawns: [{ cell: 0.17, inner: 0, full: 0, fades: 50, reach: 80, thins: 6 }],
   tile: 16,
@@ -132,8 +138,10 @@ export const MOBILE: Quality = {
   step: 2,
   shadeSize: 1024,
   sprigSize: 128,
-  leaves: 9,
+  leaves: 14,
+  leafage: 20,
   shadeLeaves: 3,
+  loneLeaves: 18,
   blades: 6,
   // So few blades leave the ground bare far off. Nobody sees round a clump there, and a card of one
   // costs less than they do.

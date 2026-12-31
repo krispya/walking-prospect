@@ -5,13 +5,14 @@ import { joinRecords, type Block, type Trees } from '../../flora/load.ts';
 import { BELOW, unpack, type LandMap, type WholeLand } from '../../land/load.ts';
 import { workInSpells, type Breathe } from '../../stream/breather.ts';
 import type { Column } from '../../stream/columns.ts';
-import { gatherMasses, LEAF_WORDS, LEAST_MASS_DABS, MASS_DABS } from './crowns.ts';
+import { findLone, gatherMasses, LEAF_WORDS, LEAST_MASS_DABS, LONE, MASS_DABS } from './crowns.ts';
 import {
   BLADE_LEVELS,
   bankSight,
   bladeLevel,
   bladesAt,
   clumpShare,
+  countedAs,
   FAR_SHADE_SHARE,
   finestLimb,
   grainOf,
@@ -31,7 +32,14 @@ import { openBuffer } from './gpu.ts';
 import type { Mesh } from './meshes/builder.ts';
 import { mossLayers } from './meshes/creek.ts';
 import { buildBeyond, indexGround } from './meshes/ground.ts';
-import { indexBlades, indexLimbs, indexQuads, joinLimbs, LIMB_WORDS } from './meshes/plants.ts';
+import {
+  indexBlades,
+  indexLimbs,
+  indexQuads,
+  joinLimbs,
+  GIRTH_BITS,
+  LIMB_WORDS,
+} from './meshes/plants.ts';
 import { DROPS, RING_SIDE, RING_SIGHT } from './meshes/rings.ts';
 import { indexShore } from './meshes/shore.ts';
 import { sortByBlock, type Structures } from './meshes/structures.ts';
@@ -57,7 +65,7 @@ const countTiles = (lawns: readonly Lawn[], tile: number) =>
 export type MeshBuffers = { vertices: GPUBuffer; indices: GPUBuffer; count: number };
 export type Scenery = Awaited<ReturnType<typeof createScenery>>;
 /** Records or indices that are drawn together, the room they take up between them and, for leaves, their grainOf. */
-export type Range = { box: Box; first: number; count: number; grain?: number };
+export type Range = { box: Box; first: number; count: number; grain?: number; isLone?: boolean };
 
 export function createUploads(device: GPUDevice) {
   const buffers: GPUBuffer[] = [];
@@ -138,37 +146,54 @@ async function growLeaves(
   const heaps: Uint16Array[] = [];
   let heaped = 0;
   for (const [, first, count] of blocks) {
-    const measure = createMeasure(area, LEAF_ROOM);
-    // The file has neighbors next to each other. They are shuffled here, so that any number of them
-    // from the first is an even share, and each is told how far down it is for the shader to know
-    // when to let it go.
-    const order = Uint32Array.from({ length: count }, (_, i) => first + i);
-    let largest = 0;
-    for (let i = 0; i < count; i++) {
-      const other = i + Math.floor(mulberry32.sample(state) * (count - i));
-      const from = order[other]!;
-      order[other] = order[i]!;
-      const at = (first + i) * LEAF_WORDS;
-      words[at] = x[from]! * 4;
-      words[at + 1] = y![from]! * 16;
-      words[at + 2] = z![from]! * 4;
-      words[at + 3] = kind![from]! | (size![from]! << 8);
-      words[at + 4] = facing(facingX![from]!) | (facing(facingY![from]!) << 8);
-      words[at + 5] = facing(facingZ![from]!) | (share(bare![from]!) << 8);
-      words[at + 6] = tree![from]! | (share(up![from]!) << 8);
-      words[at + 7] = ((i + 0.5) / count) * 65535;
-      largest = Math.max(largest, size![from]!);
-      measure.note(x[from]! * 4, y![from]! * 16, z![from]! * 4);
+    const isLone = findLone({ x, z: z!, kind: kind!, tree: tree! }, first, count, 16);
+    const all = Array.from({ length: count }, (_, i) => first + i);
+    const parts = [all.filter((i) => !isLone(i)), all.filter(isLone)];
+    const whole = createMeasure(area, LEAF_ROOM);
+    let coarsest = 1;
+    let start = first;
+    for (const [part, order] of parts.entries()) {
+      if (!order.length) continue;
+      const measure = createMeasure(area, LEAF_ROOM);
+      let largest = 0;
+      // The file has neighbors next to each other. They are shuffled here, so that any number of them
+      // from the first is an even share, and each is told how far down it is for the shader to know
+      // when to let it go.
+      for (let i = 0; i < order.length; i++) {
+        const other = i + Math.floor(mulberry32.sample(state) * (order.length - i));
+        const from = order[other]!;
+        order[other] = order[i]!;
+        const at = (start + i) * LEAF_WORDS;
+        words[at] = x[from]! * 4;
+        words[at + 1] = y![from]! * 16;
+        words[at + 2] = z![from]! * 4;
+        words[at + 3] = kind![from]! | (size![from]! << 8);
+        words[at + 4] = facing(facingX![from]!) | (facing(facingY![from]!) << 8);
+        words[at + 5] = facing(facingZ![from]!) | (share(bare![from]!) << 8);
+        words[at + 6] = tree![from]! | (share(up![from]!) << 8);
+        words[at + 7] = ((i + 0.5) / order.length) * 65535;
+        largest = Math.max(largest, size![from]!);
+        for (const box of [measure, whole]) box.note(x[from]! * 4, y![from]! * 16, z![from]! * 4);
+      }
+      const grain = grainOf(largest * 0.02);
+      coarsest = Math.max(coarsest, grain);
+      ranges.push({ box: measure.box(), first: start, count: order.length, grain, isLone: part > 0 });
+      start += order.length;
     }
-    const box = measure.box();
-    const grain = grainOf(largest * 0.02);
-    ranges.push({ box, first, count, grain });
     await breathe();
     await workInSpells(growTwigs(words, first, count, wood, groundAt), breathe);
     await breathe();
     const heap = gatherMasses(words, first, count);
     // A block of thin brush has none
-    if (heap.length) masses.push({ box, first: heaped, count: heap.length / LEAF_WORDS, grain });
+    if (heap.length)
+      masses.push({
+        box: whole.box(),
+        first: heaped,
+        count: heap.length / LEAF_WORDS,
+        grain: coarsest,
+      });
+    // Only now, for the kind is looked up until here
+    for (let i = parts[0]!.length; i < count; i++) words[(first + i) * LEAF_WORDS + 3]! |= LONE;
     heaps.push(heap);
     heaped += heap.length / LEAF_WORDS;
     await breathe();
@@ -189,23 +214,34 @@ async function growLeaves(
 async function growLimbs(
   { open }: Uploads,
   { area }: LandMap,
-  [ax, ay, az, bx, by, bz, foot, tip, kind]: LimbColumns,
+  [ax, ay, az, bx, by, bz, foot, tip, kind, tree]: LimbColumns,
   blocks: readonly Block[],
   breathe: Breathe
 ) {
   const buffer = open('Limbs', ax.length * LIMB_WORDS * 2, GPUBufferUsage.VERTEX);
   const words = new Uint16Array(openBuffer(buffer));
   const girths = new Uint16Array(ax.length);
+  // How many times as thick each counts as, for the few that are left of a sapling not to be left out
+  const counted = new Uint8Array(ax.length);
   const ranges: Range[] = [];
   for (const [, first, count] of blocks) {
     const measure = createMeasure(area, LIMB_ROOM);
+    const trunks = new Map<number, number>();
+    const ownerAt = (i: number) => kind[first + i]! | (tree[first + i]! << 8);
+    for (let i = 0; i < count; i++)
+      trunks.set(ownerAt(i), Math.max(trunks.get(ownerAt(i)) ?? 0, foot[first + i]!));
+    const levels = Uint8Array.from({ length: count }, (_, i) =>
+      countedAs(trunks.get(ownerAt(i))! / 1024)
+    );
+    const countsFor = (i: number) => Math.round(foot[first + i]! * 8 * 2 ** (levels[i]! / 2));
     // The thickest first, so that from far off the twigs at the end can be left out
     const order = Float64Array.from(
       { length: count },
-      (_, i) => (65535 - foot[first + i]!) * count + i
+      (_, i) => (65535 - Math.min(65535, countsFor(i))) * count + i
     ).sort();
     for (let i = 0; i < count; i++) {
-      const from = first + (order[i]! % count);
+      const own = order[i]! % count;
+      const from = first + own;
       const at = (first + i) * LIMB_WORDS;
       words[at] = ax[from]! * 2;
       words[at + 1] = ay[from]! * 8;
@@ -217,7 +253,8 @@ async function growLimbs(
       words[at + 7] = tip[from]! * 8;
       words[at + 8] = kind[from]!;
       words[at + 9] = 0;
-      girths[first + i] = foot[from]! * 8;
+      girths[first + i] = Math.min(65535, countsFor(own));
+      counted[first + i] = levels[own]!;
       measure.note(ax[from]! * 2, ay[from]! * 8, az[from]! * 2);
       measure.note(bx[from]! * 2, by[from]! * 8, bz[from]! * 2);
     }
@@ -225,6 +262,7 @@ async function growLimbs(
     await breathe();
   }
   joinLimbs(words);
+  for (let i = 0; i < counted.length; i++) words[i * LIMB_WORDS + 3]! |= counted[i]! << GIRTH_BITS;
   buffer.unmap();
   return { limbs: ranges, limbBuffer: buffer, girths };
 }
@@ -314,7 +352,7 @@ export async function createScenery(
     wire: { ...uploadMesh('Wire', wire), blocks: wire.blocks },
     trees: undefined as
       (Awaited<ReturnType<typeof growLeaves>> & Awaited<ReturnType<typeof growLimbs>>) | undefined,
-    quads: upload('Quads', indexQuads(Math.max(quality.leaves, MASS_DABS, tufts, DROPS)), INDEX),
+    quads: upload('Quads', indexQuads(Math.max(quality.loneLeaves, MASS_DABS, tufts, DROPS)), INDEX),
     limb: { indices: upload('Limb', limb.indices, INDEX), ranges: limb.ranges },
     blades: upload('Blades', indexBlades(tufts * quality.blades), INDEX),
     /** Where the tiles of grass in sight are, for each of the lawns one after another. */
@@ -325,6 +363,7 @@ export async function createScenery(
     lawns: quality.lawns,
     tile: quality.tile,
     mostLeaves: [quality.leaves, quality.shadeLeaves],
+    loneLeaves: quality.loneLeaves,
     mostBlades: quality.blades,
     twigs: measureTwigs(quality),
     /**
@@ -372,7 +411,7 @@ export function drawScenery(
   eye: ArrayLike<number>,
   { shade, sparse, coarse = 1, reach = LEAF_SIGHT, isRough = false }: Extent
 ) {
-  const { structures, trees, mostLeaves } = scenery;
+  const { structures, trees, mostLeaves, loneLeaves } = scenery;
   const isShade = shade !== undefined;
   const solids = isShade ? pipelines.shades[shade]! : pipelines.solids;
   const inSight = (ranges: readonly Range[]) => findInSight(ranges, sight, eye, reach, coarse);
@@ -431,11 +470,15 @@ export function drawScenery(
     const most = [...mostLeaves, LEAST_LEAF_DABS][isShade ? shade + 1 : 0]!;
     const share = shade ? FAR_SHADE_SHARE : 1;
     let pipeline: GPURenderPipeline | undefined;
-    for (const { away, first, count, grain = 1 } of isRough ? [] : inSight(trees.leaves)) {
+    // One that stands in the open is drawn as it is on a desk, but for its shadow
+    const leaves = inSight(trees.leaves).map((range) =>
+      range.isLone && !isShade ? { ...range, away: range.away / coarse } : range
+    );
+    for (const { away, first, count, grain = 1, isLone } of isRough ? [] : leaves) {
       const next = !isShade && isDab(away / grain, sparse) ? pipelines.dabs.leaf : solids.leaf;
       if (next !== pipeline) pass.setPipeline((pipeline = next));
       const clumps = Math.ceil(count * clumpShare(away / grain, sparse) * share);
-      const dabs = Math.ceil(leafDabs(most, away));
+      const dabs = Math.ceil(leafDabs(isLone && !isShade ? loneLeaves : most, away));
       pass.drawIndexed(6 * dabs, clumps, 0, 0, first);
     }
 
@@ -443,8 +486,8 @@ export function drawScenery(
     if (!isShade && !isRough) {
       pass.setPipeline(pipelines.twig);
       const far = twigSight(sparse);
-      for (const { away, first, count } of inSight(trees.leaves)) {
-        if (away > stemSight(sparse)) break;
+      for (const { away, first, count } of leaves) {
+        if (away > stemSight(sparse)) continue;
         pass.drawIndexed(6 * (away > far * SHOOT_SIGHT ? 1 : 1 + SHOOTS), count, 0, 0, first);
       }
     }

@@ -474,18 +474,19 @@ def _confine_tree(limbs, tree, own):
     wood, on = _grows_on(runs, places, which, np.concatenate(along))
     # How far along each one is still inside. Where a length of it ends counts, and so does all between
     ends = np.full(len(runs), np.inf)
-    for n in range(1, len(runs)):
+    for n in range(len(runs)):
         there = np.vstack([places[n], runs[n][0]])
         far = np.r_[along[n], steps[n]]
-        out = np.hypot(*(there - foot)[:, :2].T) > outmost(tree["name"], tree["H"], there[:, 2] - foot[2])
+        # The trunk may lean out by a hair before the top of it goes
+        out = np.hypot(*(there - foot)[:, :2].T) > outmost(tree["name"], tree["H"], there[:, 2] - foot[2]) + (0 if n else 0.05)
         if out.any():
             ends[n] = max(far[out].min() - 0.2, 0)
         if n in on and on[n][1] > ends[on[n][0]]:
             ends[n] = 0
     if np.isinf(ends).all():
         return limbs, np.zeros(len(own), bool)
-    kept = limbs[: len(runs[0][0]) - 1]
-    for n in range(1, len(runs)):
+    kept = limbs[: len(runs[0][0]) - 1] if np.isinf(ends[0]) else []
+    for n in range(0 if len(kept) == 0 else 1, len(runs)):
         (line, girth), s, far = runs[n], steps[n], ends[n]
         if far < 0.3:
             continue
