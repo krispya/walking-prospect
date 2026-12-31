@@ -94,7 +94,10 @@ fn reflected(color: vec3f, gloss: vec2f, surface: vec4f, uv: vec2f, pixel: vec2i
   let away = distance(p, frame.camera.xyz);
   let shiver = shiverAt(p.xz, away);
   let tip = shiver * mix(0.030, 0.006, smoothstep(3.0, 30.0, away));
-  let n = select(normalize(vec3f(surface.x, 0.25, surface.y)), normalize(vec3f(surface.x * 0.5 + tip.x, 1.0, surface.y * 0.5 + tip.y)), level);
+  // The stream is as steep as it is. The rest only stands in hollows of something steeper.
+  let isOpen = abs(surface.z - CREEK_ID) < 0.05;
+  let steep = select(0.5, 1.0 / max(up, 0.3), isOpen);
+  let n = select(normalize(vec3f(surface.x, 0.25, surface.y)), normalize(vec3f(surface.x * steep + tip.x, 1.0, surface.y * steep + tip.y)), level);
   var ray = reflect(dir, n);
   ray.y = max(ray.y, 0.02);
   ray = normalize(ray);
@@ -104,7 +107,10 @@ fn reflected(color: vec3f, gloss: vec2f, surface: vec4f, uv: vec2f, pixel: vec2i
   shown = mix(shown, vec3f(0.30, 0.36, 0.29), 0.8 * smoothstep(0.25, 0.8, overhead));
 
   if (level) {
-    var t = 0.12 + 0.12 * hash1(u32(pixel.x) + u32(pixel.y) * 4099u);
+    // No two pixels of a puddle begin to look equally far off. On open water that would show as grain, and the
+    // waves there keep them apart as it is.
+    var t = 0.18;
+    if (!isOpen) { t = 0.12 + 0.12 * hash1(u32(pixel.x) + u32(pixel.y) * 4099u); }
     var last = 0.0;
     // A straight line in the world is one in clip space too
     let from_ = frame.steadyViewProjection * vec4f(p, 1.0);

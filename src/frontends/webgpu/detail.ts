@@ -71,6 +71,12 @@ export const groundLevel = (away: number, sparse: number) =>
   away < sparse ? 0 : away < 2.2 * sparse ? 1 : away < 4.5 * sparse ? 2 : 3;
 
 /**
+ * How far off the ground beside the water is still laid finely, over the squares of a metre. Past that those are
+ * larger, or it does not show.
+ */
+export const bankSight = (sparse: number, coarse: number) => Math.min(48, sparse / coarse);
+
+/**
  * How many blades of grass there are to go round, of all that stand close by. It is more than one
  * where every blade is there with room to spare. See stays in grassVertex.
  */

@@ -34,7 +34,7 @@ struct Frame {
 };
 
 @group(0) @binding(0) var<uniform> frame: Frame;
-// The height of the ground at every whole metre
+// The height of the ground at every whole metre, and whether it is laid finely there. See banks.ts.
 @group(0) @binding(1) var heights: texture_2d<f32>;
 // How far inside the edge of the woodchips, the asphalt, the slabs of the beach and the bed of any water
 // each point is
@@ -43,9 +43,12 @@ struct Frame {
 @group(0) @binding(3) var damps: texture_2d<f32>;
 // The color of the ground from the air
 @group(0) @binding(4) var tones: texture_2d<f32>;
-@group(0) @binding(5) var eddies: texture_2d<f32>;
-@group(0) @binding(6) var pockets: texture_2d<f32>;
+// The stream, in cells of which there are FINE to a metre: its depth, its speed to the east and to the south and
+// how white it is, then its slope, the scum on it and how wet the ground is, and how high it stands. See froth.wgsl.
+@group(0) @binding(5) var currents: texture_2d<f32>;
+@group(0) @binding(6) var films: texture_2d<f32>;
 @group(0) @binding(7) var smoothly: sampler;
+@group(0) @binding(8) var levels: texture_2d<f32>;
 
 /** A color as it is picked on screen, in linear light. */
 fn srgb(r: f32, g: f32, b: f32) -> vec3f {
@@ -134,6 +137,36 @@ fn creekLevel(p: vec2f) -> f32 {
   return (textureSampleLevel(damps, smoothly, mapUv(p), 0.0).a - 0.5) * LEVELS;
 }
 
+/** Whether a cell of the stream has water in it that is worked out. Around those it is told how high the pool is. */
+const STILL = 50.0;
+
+struct Current {
+  depth: f32,
+  speed: vec2f,
+  white: f32,
+  slope: vec2f,
+  scum: f32,
+  // How wet the ground is there
+  soak: f32,
+};
+
+/** What the stream does at a point, and nothing anywhere else. */
+fn currentAt(p: vec2f) -> Current {
+  let uv = (p - FLOW.xy) / FLOW.zw;
+  if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0))) { return Current(); }
+  let a = textureSampleLevel(currents, smoothly, uv, 0.0);
+  let b = textureSampleLevel(films, smoothly, uv, 0.0);
+  return Current(a.x, a.yz, a.w, b.xy, b.z, b.w);
+}
+
+/** How wet the stream keeps what is at a point, from 0 to 1. It splashes no higher than one's knee. */
+fn splashedAt(p: vec3f) -> f32 {
+  let soak = currentAt(p.xz).soak;
+  if (soak <= 0.0) { return 0.0; }
+  let level = textureLoad(levels, vec2i((p.xz - FLOW.xy) * FINE), 0).r;
+  return soak * (1.0 - smoothstep(0.10, 0.42, p.y - level));
+}
+
 /**
  * How deep the rain stands on what people walk on, from 0 to 1. Cover is how far inside the woodchips, the
  * asphalt and the slabs a point is, and broad and mid are cloudy() there, at BROAD and MID.
@@ -162,9 +195,6 @@ fn develop(light: vec3f) -> vec3f {
 
 /** Which thing the water of the creek is, by the number that every surface is drawn with. */
 const CREEK_ID = 2.4;
-
-/** The same current carries the brush strokes, bubbles, trailing strands and the rings of the rain. */
-const CREEK_PACE = 0.56;
 
 /** The maps keep distances from an edge as a byte. This gives them back in metres. */
 fn fromEdge(v: vec4f) -> vec4f {

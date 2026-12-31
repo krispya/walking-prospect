@@ -32,11 +32,11 @@ import {
   createGround,
   createScenery,
   createUploads,
-  drawFoam,
   drawGrass,
   drawGround,
   drawRings,
   drawScenery,
+  drawWater,
   drawWire,
   layGrass,
   measureGround,
@@ -52,6 +52,8 @@ import { layStrokes } from './strokes.ts';
 import { createSoil } from './soil.ts';
 import { SHADES } from './sun.ts';
 import { createTargets, type Targets } from './targets.ts';
+import { layBed } from './water/bed.ts';
+import { createStream, SUPPLY, type Stream } from './water/flow.ts';
 
 /** Drops thrown off the child at any one time. */
 const SPRAY = 420;
@@ -79,6 +81,7 @@ export type Sources = {
 type Picture = {
   pipelines: Pipelines;
   scenery: Scenery;
+  stream: Stream;
   strokes: MeshBuffers;
 };
 
@@ -166,7 +169,7 @@ export async function createRenderer(
       const uploads = createUploads(device);
       return {
         uploads,
-        maps: createMaps(device, land),
+        maps: createMaps(device, land, quality),
         soil: createSoil(device, land),
         ground: createGround(uploads, land),
       };
@@ -223,8 +226,9 @@ export async function createRenderer(
       layout: layouts.frame,
       entries: [
         { binding: 0, resource: { buffer } },
-        ...views.map((resource, i) => ({ binding: i + 1, resource })),
+        ...views.slice(0, 6).map((resource, i) => ({ binding: i + 1, resource })),
         { binding: 7, resource: mapSampler },
+        { binding: 8, resource: views[6]! },
       ],
     });
   const groupFrames = () => {
@@ -292,14 +296,16 @@ export async function createRenderer(
     const structures = await workInSpells(buildStructures(land), breathe);
     const scenery = await createScenery(uploads, land, ground, quality, structures, breathe);
     await breathe();
-    maps.lay(land, structures.creek);
-    Object.assign(renderer, groupFrames());
+    const { fine } = quality.stream;
+    const bed = await workInSpells(layBed(land, structures.banks, structures, fine, SUPPLY), breathe);
+    maps.lay(land, structures.banks, bed);
     const near = await growing.near;
     maps.layDamp(land, near.damp);
     await scenery.plant([near.trees], breathe);
     const pipelines = await compiled.all;
     pressSprigs(device, pipelines.press, sprigs);
-    renderer.picture = { pipelines, scenery, strokes };
+    const stream = createStream(device, pipelines, maps.stream, land, bed, quality);
+    renderer.picture = { pipelines, scenery, stream, strokes };
 
     // The lines may go as far as there are trees, and then the color has to wait for the rest
     const { leaves, limbs } = findNearby(land);
@@ -323,6 +329,7 @@ export function destroyRenderer(renderer: RendererContext) {
   renderer.targets?.release();
   renderer.upscaler?.dispose();
   renderer.pool.clear();
+  renderer.picture?.stream.destroy();
   renderer.release();
 }
 
@@ -442,6 +449,8 @@ export function drawFrame(renderer: RendererContext, world: World) {
     );
   }
 
+  picture?.stream.run(encoder, time.delta, view.position);
+
   const sight = createSight(view.viewProjection);
   const scene = encoder.beginRenderPass({
     label: 'Scene',
@@ -450,7 +459,7 @@ export function drawFrame(renderer: RendererContext, world: World) {
       view: targets.depth,
       depthClearValue: 1,
       depthLoadOp: 'clear',
-      depthStoreOp: upscaled?.depth ? 'store' : 'discard',
+      depthStoreOp: upscaled?.depth || (picture && renderer.samples === 1) ? 'store' : 'discard',
     },
   });
   scene.setBindGroup(0, frameGroup);
@@ -460,19 +469,40 @@ export function drawFrame(renderer: RendererContext, world: World) {
     const { pipelines, scenery } = picture;
     drawScenery(scene, pipelines, scenery, sight, view.position, quality);
     drawGrass(scene, pipelines, scenery, layGrass(device.queue, scenery, sight, view.position));
-    drawFoam(scene, pipelines, scenery, sight, view.position);
   } else {
     drawGround(scene, pipelines, renderer, sight, view.position, quality);
   }
   scene.setPipeline(pipelines.sky);
   drawFullscreen(scene);
-  if (picture) drawWire(scene, picture.pipelines, picture.scenery, sight, view.position);
   if (prints) {
     scene.setPipeline(pipelines.print);
     scene.setVertexBuffer(0, buffers.prints);
     scene.draw(4, prints);
   }
   scene.end();
+
+  // The water shows all that is under it and behind it, so that has to be finished first
+  if (picture) {
+    targets.keep(encoder);
+    const isOwn = renderer.samples > 1;
+    const wet = encoder.beginRenderPass({
+      label: 'Water',
+      colorAttachments: targets.wet,
+      depthStencilAttachment: {
+        view: targets.wetDepth,
+        depthClearValue: 1,
+        depthLoadOp: isOwn ? 'clear' : 'load',
+        depthStoreOp: upscaled?.depth ? 'store' : 'discard',
+      },
+    });
+    wet.setBindGroup(0, frameGroup);
+    wet.setBindGroup(1, renderer.shadeGroup);
+    wet.setBindGroup(2, targets.waterGroup);
+    drawWater(wet, picture.pipelines, picture.scenery, picture.stream, sight, view.position);
+    // The mesh of a fence is seen through, so it goes over the water
+    drawWire(wet, picture.pipelines, picture.scenery, sight, view.position);
+    wet.end();
+  }
 
   const drawScreen = (
     label: string,

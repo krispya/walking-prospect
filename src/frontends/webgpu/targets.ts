@@ -27,16 +27,20 @@ export function createTargets(renderer: RendererContext, width: number, height: 
   const isTemporal = quality.steps.length > 0 && quality.upscaling === 'temporal';
   const attachment = GPUTextureUsage.RENDER_ATTACHMENT;
   const textures: GPUTexture[] = [];
-  const texture = (label: string, format: GPUTextureFormat, sampleCount = 1) => {
-    const usage = sampleCount > 1 ? attachment : attachment | GPUTextureUsage.TEXTURE_BINDING;
+  const { COPY_SRC, COPY_DST, TEXTURE_BINDING } = GPUTextureUsage;
+  const texture = (label: string, format: GPUTextureFormat, sampleCount = 1, more = 0) => {
+    const usage = more | (sampleCount > 1 ? attachment : attachment | TEXTURE_BINDING);
     const size = [renderWidth, renderHeight];
     const created = pool.texture({ label, size, format, sampleCount, usage });
     textures.push(created);
     return created;
   };
 
-  const color = texture('Color', HDR_FORMAT);
-  const surface = texture('Surface', HDR_FORMAT);
+  const color = texture('Color', HDR_FORMAT, 1, COPY_SRC);
+  const surface = texture('Surface', HDR_FORMAT, 1, COPY_SRC);
+  // The scene before there is any water in it
+  const behind = texture('Behind', HDR_FORMAT, 1, COPY_DST);
+  const beneath = texture('Beneath', HDR_FORMAT, 1, COPY_DST);
   const velocity = isTemporal ? texture('Velocity', VELOCITY_FORMAT) : undefined;
   const gloss = texture('Gloss', GLOSS_FORMAT);
   const lit = texture('Lit', HDR_FORMAT);
@@ -54,6 +58,11 @@ export function createTargets(renderer: RendererContext, width: number, height: 
       return { view, resolveTarget: resolved, loadOp: 'clear', storeOp: 'discard' };
     }
   );
+  // Water goes over the finished pixels, with a sample to each. What it is behind it reads from the picture.
+  const wet = [color, surface, velocity, gloss].map((target): GPURenderPassColorAttachment | null =>
+    target ? { view: target.createView(), loadOp: 'load', storeOp: 'store' } : null
+  );
+  const wetDepth = samples > 1 ? texture('Water depth', DEPTH_FORMAT) : depth;
 
   const glow = pool.texture({
     label: 'Glow',
@@ -146,6 +155,21 @@ export function createTargets(renderer: RendererContext, width: number, height: 
     /** What the scene pass draws to: color, surface, velocity and gloss. */
     scene,
     depth: depth.createView(),
+    /** What the water is drawn to once the scene is done, and what it has to show through it. */
+    wet,
+    wetDepth: wetDepth.createView(),
+    /** Keeps the scene as it is before the water goes in. */
+    keep(encoder: GPUCommandEncoder) {
+      encoder.copyTextureToTexture({ texture: color }, { texture: behind }, [
+        renderWidth,
+        renderHeight,
+      ]);
+      encoder.copyTextureToTexture({ texture: surface }, { texture: beneath }, [
+        renderWidth,
+        renderHeight,
+      ]);
+    },
+    waterGroup: group(layouts.water, [behind.createView(), beneath.createView()]),
     /** The light and the colors of it, once the wet has picked them up. */
     lit: [litView, pictureView],
     strokes: strokesView,

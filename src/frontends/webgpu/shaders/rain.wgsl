@@ -155,13 +155,17 @@ fn creekRingVertex(
   let own = hash1(drop + 90001u);
   let falling = fallingAt(own, drop);
   let across = hash1(falling.seed) - 0.5;
-  // The water is quickest in the middle
-  let gone = falling.seconds * CREEK_PACE * (1.0 - 2.8 * across * across);
-  let along = (hash1(falling.seed + 1u) - 0.5) * path.z + gone;
-  let at = origin.xz + path.xy * along + vec2f(-path.y, path.x) * across * path.w;
-  let middle = vec3f(at.x, origin.y + origin.w * along, at.y);
-  let strength = ringStrength(middle, own);
-  if (strength <= 0.0 || groundAt(at) > middle.y - 0.01) { return noRing(); }
+  let along = (hash1(falling.seed + 1u) - 0.5) * path.z;
+  let from_ = origin.xz + path.xy * along + vec2f(-path.y, path.x) * across * path.w;
+  // It goes with the water, and is torn up where that is quick
+  let there = currentAt(from_);
+  let at = from_ + there.speed * falling.seconds;
+  let cell = vec2i(floor((at - FLOW.xy) * FINE));
+  let level = textureLoad(levels, clamp(cell, vec2i(0), vec2i(textureDimensions(levels)) - 1), 0).r;
+  let middle = vec3f(at.x, level, at.y);
+  let strength = ringStrength(middle, own) * (1.0 - smoothstep(0.3, 1.0, length(there.speed)))
+    * (1.0 - smoothstep(0.1, 0.35, there.white));
+  if (strength <= 0.0 || level > STILL || there.depth < 0.012) { return noRing(); }
   return ringCorner(middle, falling, strength, true, vertex);
 }
 

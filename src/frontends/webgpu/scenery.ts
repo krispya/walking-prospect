@@ -8,6 +8,7 @@ import type { Column } from '../../stream/columns.ts';
 import { gatherMasses, LEAF_WORDS, LEAST_MASS_DABS, MASS_DABS } from './crowns.ts';
 import {
   BLADE_LEVELS,
+  bankSight,
   bladeLevel,
   bladesAt,
   clumpShare,
@@ -29,7 +30,6 @@ import {
 import { openBuffer } from './gpu.ts';
 import type { Mesh } from './meshes/builder.ts';
 import { mossLayers } from './meshes/creek.ts';
-import { bubblesPerRaft } from './meshes/foam.ts';
 import { buildBeyond, indexGround } from './meshes/ground.ts';
 import { indexBlades, indexLimbs, indexQuads, joinLimbs, LIMB_WORDS } from './meshes/plants.ts';
 import { DROPS, RING_SIDE, RING_SIGHT } from './meshes/rings.ts';
@@ -40,6 +40,8 @@ import type { Lawn, Quality } from './quality.ts';
 import { awayFrom, emptyBox, growBox, type Box, type Sight } from './sight.ts';
 import { SHADES } from './sun.ts';
 import { gatherWood, growTwigs, type Wood } from './twigs.ts';
+import { buildBanks } from './water/banks.ts';
+import type { Stream } from './water/flow.ts';
 
 /** Past this the lidar was not read for trees, and there are none to draw. */
 const LEAF_SIGHT = 420;
@@ -280,8 +282,13 @@ export async function createScenery(
   const moss = sortByBlock({ vertices: mesh.vertices, indices: mesh.creek.moss }, area);
   await breathe();
   const tufts = quality.tile ** 2;
-  const bubbles = bubblesPerRaft(quality.samples);
   const shore = indexShore();
+  const banks = sortByBlock(
+    await workInSpells(buildBanks(mesh.banks, quality.stream.banks), breathe),
+    area
+  );
+  await breathe();
+  const ponds = sortByBlock(mesh.ponds, area);
   return {
     land,
     ground,
@@ -297,15 +304,8 @@ export async function createScenery(
       indices: upload('Shore', shore, INDEX),
       count: shore.length,
     },
-    mats: {
-      ...uploadMesh('Floating mats', mesh.creek.shore.mats),
-      blocks: mesh.creek.shore.mats.blocks,
-    },
-    foam: {
-      bubbles,
-      blocks: mesh.creek.foam.blocks,
-      buffer: upload('Creek bubbles', mesh.creek.foam.data, VERTEX),
-    },
+    banks: { ...uploadMesh('Banks', banks), blocks: banks.blocks },
+    ponds: { ...uploadMesh('Ponds', ponds), blocks: ponds.blocks },
     rings: {
       blocks: mesh.creek.rings.blocks,
       buffer: upload('Rings on the creek', mesh.creek.rings.data, VERTEX),
@@ -314,7 +314,7 @@ export async function createScenery(
     wire: { ...uploadMesh('Wire', wire), blocks: wire.blocks },
     trees: undefined as
       (Awaited<ReturnType<typeof growLeaves>> & Awaited<ReturnType<typeof growLimbs>>) | undefined,
-    quads: upload('Quads', indexQuads(Math.max(quality.leaves, MASS_DABS, tufts, bubbles)), INDEX),
+    quads: upload('Quads', indexQuads(Math.max(quality.leaves, MASS_DABS, tufts, DROPS)), INDEX),
     limb: { indices: upload('Limb', limb.indices, INDEX), ranges: limb.ranges },
     blades: upload('Blades', indexBlades(tufts * quality.blades), INDEX),
     /** Where the tiles of grass in sight are, for each of the lawns one after another. */
@@ -390,14 +390,7 @@ export function drawScenery(
       pass.setIndexBuffer(moss.indices, 'uint32');
       for (const { first, count } of nearby) pass.drawIndexed(count, moss.layers, first);
     }
-    const { shore, mats } = scenery;
-    const sheets = findInSight(mats.blocks, sight, eye, 26, 1);
-    if (sheets.length) {
-      pass.setPipeline(pipelines.mats);
-      pass.setVertexBuffer(0, mats.vertices);
-      pass.setIndexBuffer(mats.indices, 'uint32');
-      for (const { first, count } of sheets) pass.drawIndexed(count, 1, first);
-    }
+    const { shore } = scenery;
     const edge = findInSight(shore.blocks, sight, eye, 26, 1);
     if (edge.length) {
       pass.setPipeline(pipelines.shore);
@@ -459,8 +452,17 @@ export function drawScenery(
 
   if (isShade) return;
   drawGround(pass, pipelines, scenery, sight, eye, { sparse, coarse, reach });
-  const { beyond } = scenery;
+  const { beyond, banks, ponds } = scenery;
   pass.setPipeline(solids.land);
+  // In a picture that no leaf shows in, the pools are only their color. The rest have them drawn afterward.
+  const patches = isRough
+    ? [{ ...ponds, blocks: inSight(ponds.blocks) }]
+    : [{ ...banks, blocks: findInSight(banks.blocks, sight, eye, bankSight(sparse, coarse), 1) }];
+  for (const { vertices, indices, blocks } of patches) {
+    pass.setVertexBuffer(0, vertices);
+    pass.setIndexBuffer(indices, 'uint32');
+    for (const { first, count } of blocks) pass.drawIndexed(count, 1, first);
+  }
   pass.setVertexBuffer(0, beyond.vertices);
   pass.setIndexBuffer(beyond.indices, 'uint32');
   pass.drawIndexed(beyond.count);
@@ -482,6 +484,8 @@ function findInSight(
   return shown.sort((a, b) => a.away - b.away);
 }
 
+/** How far off the stream is still seen between the trees. */
+const STREAM_SIGHT = 90;
 /** How far off the wire of a fence is still told from the air. */
 const WIRE_SIGHT = 60;
 
@@ -502,21 +506,30 @@ export function drawWire(
   for (const { first, count } of ranges.reverse()) pass.drawIndexed(count, 1, first);
 }
 
-/** Bubbles inherit the depth and reflections of the water. They cast no shadow. */
-export function drawFoam(
+/** The stream and the pools, over a picture of the rest, and what flies off the stream. */
+export function drawWater(
   pass: GPURenderPassEncoder,
   pipelines: Pipelines,
-  scenery: Scenery,
+  { ponds }: Scenery,
+  stream: Stream,
   sight: Sight,
   eye: ArrayLike<number>
 ) {
-  const ranges = findInSight(scenery.foam.blocks, sight, eye, 23, 1);
-  if (!ranges.length) return;
-  pass.setPipeline(pipelines.foam);
-  pass.setVertexBuffer(0, scenery.foam.buffer);
-  pass.setIndexBuffer(scenery.quads, 'uint16');
-  for (const { first, count } of ranges)
-    pass.drawIndexed(6 * scenery.foam.bubbles, count, 0, 0, first);
+  const { sheets, quads, indices, ranges, drops, count } = stream;
+  pass.setPipeline(pipelines.pond);
+  pass.setVertexBuffer(0, ponds.vertices);
+  pass.setIndexBuffer(ponds.indices, 'uint32');
+  for (const range of findInSight(ponds.blocks, sight, eye, LEAF_SIGHT, 1))
+    pass.drawIndexed(range.count, 1, range.first);
+  const near = findInSight(ranges, sight, eye, STREAM_SIGHT, 1);
+  if (!near.length) return;
+  pass.setPipeline(pipelines.stream);
+  pass.setVertexBuffer(0, sheets);
+  pass.setIndexBuffer(quads, 'uint16');
+  for (const range of near) pass.drawIndexed(indices, range.count, 0, 0, range.first);
+  pass.setPipeline(pipelines.drops);
+  pass.setVertexBuffer(0, drops);
+  pass.draw(4, count);
 }
 
 /** Rings where the rain lands on the pools and on the creek, over the finished picture. */

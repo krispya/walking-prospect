@@ -43,6 +43,18 @@ The lines spread out from the child as they walk, and are held back to where all
 
 A build marks the address of every file with what is in it, and the browser keeps the files under those addresses. Someone who comes back only downloads what has changed, however often a new version is published. If the signal drops, whatever was on its way is asked for again.
 
+## How the water runs
+
+The stream is worked out as it goes, on the GPU, in cells of six centimeters. Water comes up at the head of the falls, and from there on it finds its own way: it piles up before the boulders, parts round them, breaks where it lands and comes to rest in the pool. Nothing in it is drawn beforehand.
+
+- **The bed** is the ground beside the stream, laid more finely than the survey has it, with every rock that is drawn. `src/frontends/webgpu/water` has both.
+- **The flow** is shallow water, in 240 steps to the second. It stands still while nobody is near. See `shaders/flow.wgsl`.
+- **The foam** comes from how fast the water falls and how hard it runs into slower water, and goes with it. See `shaders/froth.wgsl`.
+- **The surface** is drawn over a finished picture of the rest, and bends and dims what is under it. It has no edge, and gets thinner until it is gone. See `shaders/water.wgsl`.
+- **The banks** are wet where the water has been lately, and as far up as it splashes.
+
+A phone has cells twice as wide and half as many steps. [What it was made to look like](references/README.md#how-the-water-looks) is with the other references.
+
 ## Where it comes from
 
 - **The map.** The paths and the water are from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors, under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). What is derived from it, in `public/assets/land`, is available under the same license.

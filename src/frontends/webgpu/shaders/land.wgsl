@@ -40,7 +40,10 @@ fn groundVertex(@builtin(vertex_index) index: u32, @builtin(instance_index) bloc
   let slope = vec2f(
     textureLoad(heights, vec2i(max(at.x - 1, 0), at.y), 0).r - textureLoad(heights, vec2i(min(at.x + 1, last.x), at.y), 0).r,
     textureLoad(heights, vec2i(at.x, max(at.y - 1, 0)), 0).r - textureLoad(heights, vec2i(at.x, min(at.y + 1, last.y)), 0).r);
-  let position = vec3f(AREA.x + f32(at.x), textureLoad(heights, at, 0).r, AREA.y + f32(at.y));
+  let here = textureLoad(heights, at, 0).rg;
+  var position = vec3f(AREA.x + f32(at.x), here.r, AREA.y + f32(at.y));
+  // Beside the water it is laid again, finely, and this is let down out of the way
+  if (here.g > 0.0 && distance(position, frame.camera.xyz) < BANK_SIGHT) { position.y -= 0.8; }
   return landAt(position, normalize(vec3f(slope.x, 2.0, slope.y)), vec2f(f32(GROUND), 0.0));
 }
 
@@ -245,6 +248,12 @@ fn layGround(p: vec3f, n: vec3f, away: f32, footprint: f32) -> Ground {
   let inside = max(cover.x, max(cover.y, cover.z));
   var color = vec3f(0.0);
   var id = 0.7;
+  // The stream soaks its banks, and the pools a hand's breadth of theirs
+  let shore = p.y - (groundMap.a - 0.5) * LEVELS;
+  let soaked = max(splashedAt(p), 1.0 - smoothstep(0.02, 0.26, shore + 0.16 * (mid - 0.5) + 0.05 * (fine - 0.5)));
+  // How bare the ground is, and how deep the rain stands in the hollows of it
+  var bared = 0.0;
+  var puddle = 0.0;
   if (max(trail, max(slab, road)) < 1.0) {
     let tone = pow(textureSampleLevel(tones, smoothly, uv, 0.0).rgb, vec3f(2.2));
     // Rain and feet take the leaves off some of the ground, off the steeper of it and off what lies along a path
@@ -257,13 +266,15 @@ fn layGround(p: vec3f, n: vec3f, away: f32, footprint: f32) -> Ground {
     let sward = swardAt(vec3f(broadly.xz, middling.y), inside, damp);
     let grown = smoothstep(0.12, 0.62, sward + (rough - 0.5) * 0.35);
     color = mix(color, meadow(damp.r, tone, rough), grown);
+    bared = swept * (1.0 - grown);
+    puddle = bared * smoothstep(0.55, 0.66, 0.6 * middling.x + 0.4 * broadly.z + 0.06 * (fine - 0.5)) * smoothstep(0.965, 0.99, n.y);
   }
 
   // Under any water is silt, with stones in it where it runs
-  let bed = smoothstep(-0.3, 0.7, cover.w + (mid - 0.5) * 1.6);
+  let bed = max(smoothstep(-0.3, 0.7, cover.w + (mid - 0.5) * 1.6), smoothstep(0.45, 0.95, soaked + (mid - 0.5) * 0.5));
   var waterline = 0.0;
   if (bed > 0.0) {
-    let high = p.y - (groundMap.a - 0.5) * LEVELS + 0.083 * (fine - 0.5) + 0.097 * (mid - 0.5);
+    let high = min(shore + 0.083 * (fine - 0.5) + 0.097 * (mid - 0.5), 0.45 * (1.0 - soaked));
     waterline = 1.0 - smoothstep(0.023, 0.124, high);
     let stony = gravelAt(p.xz, footprint);
     let silt = mix(srgb(0.24, 0.20, 0.14), srgb(0.42, 0.36, 0.25), rough);
@@ -332,12 +343,17 @@ fn layGround(p: vec3f, n: vec3f, away: f32, footprint: f32) -> Ground {
 
   // Everything is darker for being wet, and standing water shows the sky
   let film = max(road * 0.36, max(slab * 0.26, trail * 0.10));
-  color *= mix(1.0, 0.60, max(film, 0.20));
+  // Leaves and bare earth drink it, and shine a little all the same
+  let wild = 1.0 - made;
+  let drunk = wild * max(0.40 + 0.35 * bared, soaked);
+  color *= mix(vec3f(1.0), vec3f(0.60), max(film, 0.20)) * mix(vec3f(1.0), vec3f(0.64, 0.61, 0.58), drunk);
+  color = mix(color, color * vec3f(0.50, 0.50, 0.52), puddle * wild);
   color = mix(color, color * vec3f(0.46, 0.48, 0.50), water * (1.0 - litter.a));
   out.color = color;
   out.id = mix(id, id + 0.3, water * made);
   out.n = normalize(n + vec3f(tilt.x, 0.0, tilt.y) * (1.0 - water));
-  out.gloss = max(max(film * (0.6 + 0.8 * mid), water), 0.12 * waterline * max(bed, slab)) * (1.0 - litter.a);
+  let sheen = wild * max(puddle, max(0.05 + 0.13 * bared, 0.34 * soaked) * (0.35 + 1.3 * fine));
+  out.gloss = max(max(max(film * (0.6 + 0.8 * mid), water), sheen), 0.12 * waterline * max(bed, slab)) * (1.0 - litter.a);
   let near = (1.0 - smoothstep(9.0, 24.0, away)) * onPaper();
   if (near > 0.0) {
     let rings = max(ripples(p.xz, 0.44, 0, footprint), ripples(p.xz + 0.31, 0.62, 400, footprint));
@@ -384,20 +400,10 @@ fn landFragment(in: LandOut) -> SceneOut {
       wet += 0.16 * under;
       it.open *= 1.0 - 0.5 * under;
     }
-    case WATER: {
-      let creek = creekAt(p, normalize(in.normal), in.mark, toEye, footprint);
-      it.color = creek.color;
-      it.n = normalize(vec3f(creek.slope.x, 1.0, creek.slope.y));
-      normal = it.n;
-      gloss = creek.gloss;
-      glow = vec3f(0.16, 0.18, 0.19) * creek.foam;
-      id = CREEK_ID;
-      let near = (1.0 - smoothstep(12.0, 34.0, away)) * onPaper();
-      if (near > 0.0) { wet = 0.5 * near * max(ripples(p.xz, 0.5, 70, footprint), ripples(p.xz + 0.4, 0.7, 700, footprint)); }
-    }
     case ROCK: {
       let high = p.y - in.mark.y + (grain - 0.5) * 0.04;
-      let dry = smoothstep(0.01, 0.12, high);
+      let splashed = smoothstep(0.12, 0.60, splashedAt(p) * (0.5 + grain));
+      let dry = smoothstep(0.01, 0.12, high) * (1.0 - 0.92 * splashed);
       let face = flat * sign(dot(flat, toEye));
       it.n = normalize(mix(it.n, face, 0.28));
       // The ice left them here: gneiss and granite, gray for the most part and some a little pink, and the
@@ -416,22 +422,18 @@ fn landFragment(in: LandOut) -> SceneOut {
         it.color *= 1.0 + near * (0.70 * (speck - 0.5) + 0.34 * (streak - 0.5));
         it.color += near * (1.0 - smoothstep(0.012, 0.059, vein)) * smoothstep(0.60, 0.80, streak) * vec3f(0.030, 0.029, 0.027);
       }
-      it.color *= mix(vec3f(0.34, 0.40, 0.40), vec3f(0.80), dry);
+      // The rain runs off it, and leaves it darker on top than under its brow
+      it.color *= mix(vec3f(0.27, 0.30, 0.30), vec3f(0.84 - 0.20 * saturate(it.n.y)), dry);
       let moss = wetMoss(p, p.y - in.mark.y, normalize(in.normal), in.mark.x, footprint);
       it.color = mix(it.color, moss.rgb, moss.a);
       it.open = 0.57 + 0.43 * dry;
-      gloss = max((1.0 - dry) * 0.24, 0.14 * saturate(it.n.y)) * (1.0 - 0.87 * moss.a);
+      gloss = max((1.0 - dry) * mix(0.05, 0.46, smoothstep(0.35, 0.9, it.n.y)), 0.20 * saturate(it.n.y)) * (1.0 - 0.87 * moss.a);
       id += 0.62 * tint;
     }
+    // Only for a picture too small to show anything in it. See water.wgsl.
     case POND: {
-      let pool = pondAt(p, toEye, footprint);
-      it.color = pool.color;
-      it.n = normalize(vec3f(pool.slope.x, 1.0, pool.slope.y));
-      normal = it.n;
-      gloss = pool.gloss;
+      it.color = srgb(0.30, 0.285, 0.18);
       id = CREEK_ID;
-      let near = (1.0 - smoothstep(14.0, 42.0, away)) * onPaper();
-      if (near > 0.0) { wet = 0.55 * near * max(ripples(p.xz, 0.5, 70, footprint), ripples(p.xz + 0.4, 0.8, 700, footprint)); }
     }
     case TIMBER: {
       let isPole = in.mark.x > 0.48;
@@ -504,8 +506,8 @@ fn landFragment(in: LandOut) -> SceneOut {
     }
     default: {}
   }
-  // Under a cloud a shadow on the ground is only a dimmer place
-  it.sun = sunAt(p, flat * sign(dot(flat, toEye))) * select(0.7, 0.45, in.kind == GROUND);
+  // Under a cloud a shadow on the ground is only a dimmer place. When the sun is out the leaves draw themselves on it
+  it.sun = sunAt(p, flat * sign(dot(flat, toEye))) * mix(select(0.7, 0.45, in.kind == GROUND), 1.0, smoothstep(0.25, 1.0, frame.detail.z));
   // Even the glow of the wet is less in the shadow of the child
   let under = underChild(p) * step(0.5, it.n.y);
   it.open *= 1.0 - under;
@@ -558,6 +560,8 @@ fn wireFragment(in: WireOut) -> SceneOut {
   let bead = step(0.86, hashCell(i32(floor(q.x)), i32(floor(q.y)) + 5)) * smoothstep(0.35, 0.05, max(pixel.x, pixel.y))
     * smoothstep(0.17, 0.10, length(fract(q) - vec2f(0.5, 0.93)));
   let near = smoothstep(0.7, 1.8, distance(frame.camera.xyz, in.world));
+  let far = 1.0 / in.clip.w;
+  if (textureLoad(beneath, vec2i(in.clip.xy), 0).w < far * 0.998 - 0.01) { discard; }
   var out: SceneOut;
   let color = mix(srgb(0.10, 0.105, 0.11) * SKYLIGHT, SKYLIGHT * 0.8, max(0.06, bead));
   out.color = vec4f(haze(color, in.world), max(cover, 0.7 * bead) * near);

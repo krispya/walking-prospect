@@ -20,10 +20,29 @@ The lidar is from the topobathymetric survey of 2017 by NOAA and the City of New
 
 ## Kept out of git
 
-| Folder               | What it is                                                                       | Whose                                                                    |
-| -------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `private/walk`       | The stretch marked on the tree map, a film of the whole walk and stills from it  | Google Street View of 2013, shown in TreeKeeper                          |
-| `private/treekeeper` | Every tree round the pool as it was exported, before it was put in `census.json` | [Prospect Park Alliance](https://prospectparkny.treekeepersoftware.com/) |
+| Folder               | What it is                                                                               | Whose                                                                    |
+| -------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `private/walk`       | The stretch marked on the tree map, a film of the whole walk and stills from it          | Google Street View of 2013, shown in TreeKeeper                          |
+| `private/treekeeper` | Every tree round the pool as it was exported, before it was put in `census.json`         | [Prospect Park Alliance](https://prospectparkny.treekeepersoftware.com/) |
+| `private/water`      | How the falls of the park run, and what is wet round them. Its pictures are listed below | See below                                                                |
+
+## How the water looks
+
+All of these are in `private/water`.
+
+| Picture                                                                          | What it shows                                                                           | From                                                                                                                                                                                                   |
+| -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `fallkill-upper-falls.jpg`                                                       | The Fallkill coming over a ledge into its first pool, in early spring                   | Wally Gobetz, in [Time Out](https://www.timeout.com/newyork/news/this-beautiful-waterfall-in-prospect-park-is-finally-open-again-103023)                                                               |
+| `falls-under-rustic-bridge-1.jpg`, `-2.jpg`                                      | Falls below one of the park's rustic bridges. The page does not say which of them it is | [Wanderlog](https://wanderlog.com/place/details/4713723/prospect-park-waterfall)                                                                                                                       |
+| `park-waterways-falls.jpg`                                                       | One of the falls further down, in summer                                                | Elizabeth Keegin Colley, for the [Prospect Park Alliance](https://www.prospectpark.org/learn-more/what-we-do/sustaining-the-environment/explore-prospect-parks-waterways/)                             |
+| `loch-falls-central-park-1.jpg`, `-2.jpg`                                        | The same kind of falls in Central Park, for how white they are in sun                   | Jim.henderson, CC BY 4.0: [one](https://commons.wikimedia.org/wiki/File:Loch_high_waterfall_2021_jeh.jpg), [two](https://commons.wikimedia.org/wiki/File:Loch_waterfall_below_footbridge_2021_jeh.jpg) |
+| `fallkill-trail-boulders.jpg`, `fallkill-trail-visitors.jpg`                     | The boulders and the woods beside the falls, with the sun coming through                | Caroline Ourso, in [6sqft](https://www.6sqft.com/?p=173482)                                                                                                                                            |
+| `park-meadow-pines.jpg`, `park-boathouse-spring.png`, `park-boathouse-night.jpg` | The park elsewhere, found along with the rest                                           | [Prospect Park Alliance](https://www.prospectpark.org/?p=22987), Time Out and Wanderlog                                                                                                                |
+
+- **It is white only where it falls**, in strands with wet black rock between them, and for a step or so where it lands.
+- **Past that it is dark and clear** and shows the woods. There is hardly any foam on it.
+- **There is not much of it.** The Fallkill is let in by the city, and does not rise with the rain.
+- **The rock is nearly black** as far up as it is splashed, and pale above that.
 
 ## The season
 

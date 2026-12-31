@@ -86,6 +86,12 @@ export type Quality = {
   sidePace: number;
   /** The same for the shadows further off. Those of trees hardly stir from there. */
   farShadePace: number;
+  /**
+   * The stream: how many cells of it there are to a metre, how many seconds go by in a step of it, the most
+   * steps to a frame, and how many drops and bubbles there are at a time. Then how many steps to a metre the
+   * ground beside the water is laid in.
+   */
+  stream: { fine: 8 | 16; step: number; most: number; drops: number; banks: number };
 };
 
 export const FULL: Quality = {
@@ -112,6 +118,7 @@ export const FULL: Quality = {
   shadePace: 1,
   sidePace: 1,
   farShadePace: 4,
+  stream: { fine: 16, step: 1 / 240, most: 12, drops: 16000, banks: 8 },
 };
 
 export const MOBILE: Quality = {
@@ -144,6 +151,7 @@ export const MOBILE: Quality = {
   shadePace: 2,
   sidePace: 4,
   farShadePace: 16,
+  stream: { fine: 8, step: 1 / 120, most: 6, drops: 4000, banks: 5 },
 };
 
 const TIERS: Record<string, Quality> = { full: FULL, mobile: MOBILE };

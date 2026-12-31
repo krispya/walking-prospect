@@ -4,8 +4,7 @@ import { VERTEX_FLOATS } from '../gpu.ts';
 /** What a surface is made of, for the scene shader to pick its colors by. */
 export const KINDS = [
   'ground',
-  // The stream, and what stands still
-  'water',
+  // The pools, where they are only a color
   'pond',
   // Planks and poles of the bridge, black steel, the wire of the fences and the slats of a bench
   'timber',

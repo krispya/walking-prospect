@@ -7,6 +7,7 @@ import type { Shaders } from './shaders/index.ts';
 import { STROKE_LAYOUT } from './strokes.ts';
 import { SHADES } from './sun.ts';
 import { SOIL_FORMAT } from './soil.ts';
+import { DROP_LAYOUT, SHEET_LAYOUT } from './water/flow.ts';
 
 export const HDR_FORMAT: GPUTextureFormat = 'rgba16float';
 export const VELOCITY_FORMAT: GPUTextureFormat = 'rg16float';
@@ -69,8 +70,11 @@ export function createLayouts(device: GPUDevice) {
         map(5),
         map(6),
         { binding: 7, visibility: VERTEX | FRAGMENT, sampler: {} },
+        map(8, 'unfilterable-float'),
       ],
     }),
+    /** The scene without the water in it, for that to show it through. */
+    water: device.createBindGroupLayout({ entries: pictures(2) }),
     shades: device.createBindGroupLayout({
       entries: [
         {
@@ -143,6 +147,7 @@ export function createPipelines(
   // Only the temporal upscaler asks how far each pixel moved
   const movement = steps.length && upscaling === 'temporal' ? { format: VELOCITY_FORMAT } : null;
   const sceneLayout = layout(layouts.frame, layouts.shades);
+  const waterLayout = layout(layouts.frame, layouts.shades, layouts.water);
   const drawScene = (
     name: string,
     buffers: GPUVertexBufferLayout[],
@@ -152,11 +157,13 @@ export function createPipelines(
       targets?: (GPUColorTargetState | null)[];
       depth?: Partial<GPUDepthStencilState>;
       topology?: GPUPrimitiveTopology;
+      /** Whether it goes in with the water, over a finished picture of the rest. */
+      isWet?: boolean;
     } = {}
   ) =>
     device.createRenderPipelineAsync({
       label: name,
-      layout: sceneLayout,
+      layout: options.isWet ? waterLayout : sceneLayout,
       vertex: {
         module: sceneModule,
         entryPoint: `${name}Vertex`,
@@ -180,7 +187,7 @@ export function createPipelines(
         depthCompare: 'less',
         ...options.depth,
       },
-      multisample: { count: samples },
+      multisample: { count: options.isWet ? 1 : samples },
     });
 
   const drawShade = (name: Solid, view: number) =>
@@ -319,12 +326,11 @@ export function createPipelines(
       twig,
       leafDab,
       massDab,
-      foam,
+      water,
       creekRing,
       poolRing,
       moss,
       shore,
-      mats,
       wire,
       nooks,
       brighten,
@@ -336,6 +342,7 @@ export function createPipelines(
       soil,
       spread,
       press,
+      flowing,
     ] = await Promise.all([
       Promise.all(
         STANDING.map((name) =>
@@ -364,23 +371,29 @@ export function createPipelines(
       drawScene('twig', [LEAF_LAYOUT], { fragment: 'plant' }),
       drawScene('leaf', [LEAF_LAYOUT], { fragment: 'dab', constants: { DAB: 1 } }),
       drawScene('mass', [LEAF_LAYOUT], { fragment: 'dab', constants: { DAB: 1 } }),
-      drawScene('foam', [CREEK_LAYOUT], {
-        targets: [
-          {
-            format: HDR_FORMAT,
-            blend: { color: over, alpha: over },
-            writeMask: GPUColorWrite.RED | GPUColorWrite.GREEN | GPUColorWrite.BLUE,
-          },
-          { format: HDR_FORMAT, writeMask: 0 },
-          movement && { ...movement, writeMask: 0 },
-          {
-            format: GLOSS_FORMAT,
-            blend: { color: { srcFactor: 'zero', dstFactor: 'one-minus-src' }, alpha: {} },
-            writeMask: GPUColorWrite.RED,
-          },
-        ],
-        depth: { depthWriteEnabled: false },
-      }),
+      Promise.all([
+        drawScene('stream', [SHEET_LAYOUT], { isWet: true }),
+        drawScene('pond', [VERTEX_LAYOUT], { isWet: true }),
+        drawScene('drops', [DROP_LAYOUT], {
+          isWet: true,
+          topology: 'triangle-strip',
+          targets: [
+            {
+              format: HDR_FORMAT,
+              blend: { color: over, alpha: over },
+              writeMask: GPUColorWrite.RED | GPUColorWrite.GREEN | GPUColorWrite.BLUE,
+            },
+            { format: HDR_FORMAT, writeMask: 0 },
+            movement && { ...movement, writeMask: 0 },
+            {
+              format: GLOSS_FORMAT,
+              blend: { color: { srcFactor: 'zero', dstFactor: 'one-minus-src' }, alpha: {} },
+              writeMask: GPUColorWrite.RED,
+            },
+          ],
+          depth: { depthWriteEnabled: false },
+        }),
+      ]),
       drawRain('creekRing', {
         buffers: [CREEK_LAYOUT],
         fragment: 'ring',
@@ -389,8 +402,8 @@ export function createPipelines(
       drawRain('poolRing', { fragment: 'ring' }),
       drawScene('moss', [VERTEX_LAYOUT]),
       drawScene('shore', [CREEK_LAYOUT]),
-      drawScene('mats', [VERTEX_LAYOUT]),
       drawScene('wire', [VERTEX_LAYOUT], {
+        isWet: true,
         // It only darkens what is seen through it, which keeps its place and its shine
         targets: [
           {
@@ -461,6 +474,21 @@ export function createPipelines(
         layout: 'auto',
         compute: { module: compile('Press', shaders.press), entryPoint: 'press' },
       }),
+      Promise.all(
+        (
+          [
+            ['Flow', shaders.flow, 'advance'],
+            ['Froth', shaders.froth, 'froth'],
+            ['Drops', shaders.drops, 'scatter'],
+          ] as const
+        ).map(([label, code, entryPoint]) =>
+          device.createComputePipelineAsync({
+            label,
+            layout: 'auto',
+            compute: { module: compile(label, code), entryPoint },
+          })
+        )
+      ),
     ]);
     return {
       solids: byName(STANDING, solids),
@@ -468,11 +496,15 @@ export function createPipelines(
       grass,
       twig,
       dabs: { leaf: leafDab, mass: massDab },
-      foam,
+      stream: water[0]!,
+      pond: water[1]!,
+      drops: water[2]!,
+      flow: flowing[0]!,
+      froth: flowing[1]!,
+      scatter: flowing[2]!,
       rings: { creek: creekRing, pools: poolRing },
       moss,
       shore,
-      mats,
       wire,
       nooks,
       brighten,

@@ -7,6 +7,7 @@ import {
   CLUMP,
   FAR_SHADE_SHARE,
   LAST_BLADE,
+  bankSight,
   LEAST_LEAF_DABS,
   SHOOT_SIGHT,
   STEM,
@@ -15,7 +16,7 @@ import {
   twigSight,
 } from '../detail.ts';
 import { kindConstants } from '../meshes/builder.ts';
-import { CURRENT_SCALE, mossLayers } from '../meshes/creek.ts';
+import { mossLayers } from '../meshes/creek.ts';
 import { DROPS, RING_SIDE, RING_SIGHT, RING_SQUARE } from '../meshes/rings.ts';
 import { LIMB_SIDES } from '../meshes/plants.ts';
 import { LEVELS, SHORE_SIDES } from '../meshes/shore.ts';
@@ -24,12 +25,15 @@ import { BURST_SIDE } from '../pipelines.ts';
 import type { Quality } from '../quality.ts';
 import { SHAPES, SPRIGS, TUFTS, WIDTHS } from '../sprigs.ts';
 import { BUSH_STEMS } from '../twigs.ts';
+import { findReach } from '../water/bed.ts';
 import beams from './beams.wgsl?raw';
 import bounce from './bounce.wgsl?raw';
 import childParts from './child.wgsl?raw';
 import common from './common.wgsl?raw';
 import creek from './creek.wgsl?raw';
-import foam from './foam.wgsl?raw';
+import drops from './drops.wgsl?raw';
+import flow from './flow.wgsl?raw';
+import froth from './froth.wgsl?raw';
 import glow from './glow.wgsl?raw';
 import land from './land.wgsl?raw';
 import light from './light.wgsl?raw';
@@ -45,13 +49,14 @@ import sky from './sky.wgsl?raw';
 import soil from './soil.wgsl?raw';
 import sprig from './sprig.wgsl?raw';
 import strokesPass from './strokes.wgsl?raw';
+import water from './water.wgsl?raw';
 
 export type Shaders = ReturnType<typeof writeShaders>;
 
 /** Tells the shaders all that is known about the land and the tier before they are compiled. */
 export function writeShaders(
-  { area, decks, pools }: Survey,
-  { samples, shadeSize, leaves, shadeLeaves, blades, tile, steps, sparse }: Quality,
+  { area, creek: course, decks, pools }: Survey,
+  { samples, shadeSize, leaves, shadeLeaves, blades, tile, steps, sparse, coarse, stream }: Quality,
   /** The radius of a limb too thin to leave a mark on each of the shadow maps. */
   twigs: readonly number[]
 ) {
@@ -60,6 +65,7 @@ export function writeShaders(
   const { width, points } = decks[0]!;
   // It arches, and how far shows halfway along
   const [start, middle, end] = [0, (points.length - 1) / 2, points.length - 1].map((i) => points[i]!);
+  const reach = findReach({ creek: course });
   const rise = middle![1] - (start![1] + end![1]) / 2;
   const vector = (values: number[]) =>
     `vec${values.length}f(${values.map((v) => v.toFixed(3)).join(', ')})`;
@@ -75,12 +81,17 @@ export function writeShaders(
     `const DECK_B = ${vector(end!)};`,
     `const DECK_RISE: f32 = ${rise.toFixed(3)};`,
     `const DECK_HALF: f32 = ${(width / 2).toFixed(3)};`,
+    `const FLOW = ${vector([reach.west, reach.north, reach.wide, reach.deep])};`,
+    `const FINE: f32 = ${stream.fine}.0;`,
+    `const COLUMNS: i32 = ${reach.wide * stream.fine};`,
+    `const ROWS: i32 = ${reach.deep * stream.fine};`,
+    `const POOL: f32 = ${pools[0]!.level.toFixed(3)};`,
     common,
   ].join('\n');
   const scene = [
     // Safari refuses a pipeline that sets an override its own shader never reads, so what is the
     // same for the whole scene is a constant
-    `const CURRENT_SCALE: f32 = ${CURRENT_SCALE};`,
+    `const BANK_SIGHT: f32 = ${bankSight(sparse, coarse).toFixed(1)};`,
     `const MOSS_LAYERS: f32 = ${mossLayers(samples)};`,
     `const SHORE_SIDES: f32 = ${SHORE_SIDES};`,
     `const SAMPLES: u32 = ${samples}u;`,
@@ -123,9 +134,9 @@ export function writeShaders(
       sprig,
       light,
       creek,
-      foam,
       shore,
       land,
+      water,
       plants,
       childParts,
       soil,
@@ -140,6 +151,9 @@ export function writeShaders(
     nooks: [shared, nooksPass].join('\n'),
     strokes: [shared, strokesPass].join('\n'),
     glow,
+    flow: [shared, flow].join('\n'),
+    froth: [shared, froth].join('\n'),
+    drops: [shared, drops].join('\n'),
     press: [shared, sprigFacts, sprig, pressPass].join('\n'),
     beams: [shared, beams].join('\n'),
     paint: [

@@ -8,6 +8,7 @@ import { emptyBox, growBox } from '../sight.ts';
 import { addBoulder } from './boulders.ts';
 import { createBuilder, type Builder, type Mesh } from './builder.ts';
 import { addCreek } from './creek.ts';
+import { layBanks } from '../water/banks.ts';
 
 /** The fence: how high its top rail is, how far off the ground its mesh ends, and how thick each part is. */
 const FENCE = { high: 1.12, low: 0.07, post: 0.027, rail: 0.021, wire: 0.011 };
@@ -24,20 +25,22 @@ export type Structures = ReturnType<typeof buildStructures> extends Spells<infer
 
 type Roll = () => number;
 
-/** The fixed geometry along the walk, including the stream and the currents around its stones. */
+/** The fixed geometry along the walk, the banks of the water, and the still water by itself. */
 export function* buildStructures(land: WholeLand) {
   const builder = createBuilder();
   // The wire between the posts is seen through, so it is drawn by itself after all the rest
   const wire = createBuilder();
   const state = mulberry32.create(41);
   const roll = () => mulberry32.sample(state);
-  addPools(builder, land);
+  const ponds = createBuilder();
+  addPools(ponds, land);
+  const banks = layBanks(land);
   yield;
   addFences(builder, wire, land);
   yield;
   addBridge(builder, land, roll);
   yield;
-  const creek = yield* addCreek(builder, land);
+  const creek = yield* addCreek(builder, land, banks.heightAt);
   yield;
   for (const boulder of land.boulders) {
     addBoulder(builder, creek.moss, boulder, waterAt(land, boulder), roll);
@@ -52,6 +55,8 @@ export function* buildStructures(land: WholeLand) {
   return {
     ...builder.build(),
     wire: wire.build(),
+    ponds: ponds.build(),
+    banks,
     creek: { ...creek, moss: new Uint32Array(creek.moss) },
   };
 }
