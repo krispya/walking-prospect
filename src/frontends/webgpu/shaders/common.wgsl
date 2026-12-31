@@ -25,8 +25,8 @@ struct Frame {
   // How many times further off things are taken to be when choosing how much of each to draw, and
   // how far off less begins to be drawn, in metres. Then how far the sun is out from behind the clouds.
   detail: vec4f,
-  // From the world to each of the sun's two shadow maps: close round the child, and further off
-  sunViews: array<mat4x4f, 2>,
+  // From the world to each of the sun's shadow maps: near the child, further off, and of the child alone
+  sunViews: array<mat4x4f, CLOSE_VIEW + 1u>,
   // Balls that stand for the child where the rain hits: hood, shoulders, forearms, toes
   rained: array<vec4f, RAINED>,
   parts: array<mat4x4f, PARTS>,

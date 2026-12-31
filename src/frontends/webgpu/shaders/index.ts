@@ -27,6 +27,7 @@ import { WIRE_HIGH } from '../meshes/structures.ts';
 import { BURST_SIDE } from '../pipelines.ts';
 import { FULL, type Quality } from '../quality.ts';
 import { TUFTS } from '../sprigs.ts';
+import { CLOSE, CLOSE_VIEW } from '../sun.ts';
 import { BUSH_STEMS } from '../twigs.ts';
 import { findReach } from '../water/bed.ts';
 import beams from './beams.wgsl?raw';
@@ -90,6 +91,8 @@ export function writeShaders(
     `const EVERYTHING: f32 = ${EVERYTHING}.0;`,
     `const RUNNING: f32 = ${RUNNING};`,
     `const RAINED: u32 = ${RAINED}u;`,
+    `const CLOSE_VIEW: u32 = ${CLOSE_VIEW}u;`,
+    `const CLOSE_WIDE: f32 = ${(CLOSE.across * 2).toFixed(2)};`,
     `const BELOW: f32 = ${BELOW}.0;`,
     `const LEVELS: f32 = ${LEVELS}.0;`,
     `const AREA = ${vector([area.west, area.north, area.columns - 1, area.rows - 1])};`,

@@ -54,7 +54,7 @@ fn shadeIn(view: u32, p: vec3f, bias: f32, reads: i32) -> f32 {
 
 /** How much of the sun gets to a point, from 0 to 1. */
 fn sunAt(p: vec3f, n: vec3f) -> f32 {
-  return sunRead(p + n * 0.03, p + n * 0.12, 4);
+  return sunRead(p + n * 0.03, p + n * 0.12, 4) * pastChild(p + n * 0.006);
 }
 
 /**
@@ -63,7 +63,7 @@ fn sunAt(p: vec3f, n: vec3f) -> f32 {
  * soft on it.
  */
 fn sunOnLeaf(p: vec3f) -> f32 {
-  return sunRead(p + frame.sun.xyz * 0.07, p + frame.sun.xyz * 0.30, select(4, 1, SAMPLES == 1u));
+  return sunRead(p + frame.sun.xyz * 0.07, p + frame.sun.xyz * 0.30, select(4, 1, SAMPLES == 1u)) * pastChild(p);
 }
 
 /** From a point a little off the surface, and one further off it for the wider and coarser view. */
@@ -81,6 +81,27 @@ fn shadeRead(p: vec3f, wide: vec3f, reads: i32) -> f32 {
   let sun = mix(shadeIn(1u, wide, 0.0006, reads), 0.75, smoothstep(0.80, 0.98, max(r.x, r.y)));
   if (far >= 1.0) { return sun; }
   return mix(shadeIn(0u, p, 0.00012, reads), sun, far);
+}
+
+/**
+ * How much of the sun gets past the child, from 0 to 1. The sun is not a point, so their shadow is sharp at the
+ * boots and softer the further it is from what throws it. They stand upright, and so how far that is goes by how
+ * far the point is from under them. A thin cloud makes a wide sun.
+ */
+fn pastChild(p: vec3f) -> f32 {
+  let q = frame.sunViews[CLOSE_VIEW] * vec4f(p, 1.0);
+  if (max(abs(q.x), abs(q.y)) > 0.95) { return 1.0; }
+  let uv = q.xy * vec2f(0.5, -0.5) + 0.5;
+  let away = max(dot(frame.child.xz - p.xz, frame.sun.xz) / dot(frame.sun.xz, frame.sun.xz), 0.0);
+  let wide = (0.003 + away * mix(0.030, 0.006, frame.detail.z)) / CLOSE_WIDE;
+  const READS = 8;
+  var sum = 0.0;
+  for (var i = 0; i < READS; i++) {
+    let turn = f32(i) * 2.399963;
+    let o = vec2f(cos(turn), sin(turn)) * sqrt((f32(i) + 0.5) / f32(READS)) * wide;
+    sum += textureSampleCompareLevel(shades, shadeSampler, uv + o, CLOSE_VIEW, q.z - 0.00001);
+  }
+  return sum / f32(READS);
 }
 
 /**
@@ -181,5 +202,6 @@ override VIEW: u32 = 0u;
 fn project(p: vec3f) -> vec4f {
   if (VIEW == 1u) { return frame.sunViews[0] * vec4f(p, 1.0); }
   if (VIEW == 2u) { return frame.sunViews[1] * vec4f(p, 1.0); }
+  if (VIEW == CLOSE_VIEW + 1u) { return frame.sunViews[CLOSE_VIEW] * vec4f(p, 1.0); }
   return frame.viewProjection * vec4f(p, 1.0);
 }

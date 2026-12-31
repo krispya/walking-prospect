@@ -50,7 +50,7 @@ import { createSight } from './sight.ts';
 import { createSprigs, pressSprigs } from './sprigs.ts';
 import { layStrokes } from './strokes.ts';
 import { createSoil } from './soil.ts';
-import { SHADES } from './sun.ts';
+import { CLOSE_VIEW, SHADES } from './sun.ts';
 import { createTargets, type Targets } from './targets.ts';
 import { layBed } from './water/bed.ts';
 import { createStream, SUPPLY, type Stream } from './water/flow.ts';
@@ -207,7 +207,7 @@ export async function createRenderer(
   const { shadeSize } = quality;
   const shades = device.createTexture({
     label: 'Shades',
-    size: [shadeSize, shadeSize, SHADES.length],
+    size: [shadeSize, shadeSize, CLOSE_VIEW + 1],
     format: DEPTH_FORMAT,
     usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
   });
@@ -250,7 +250,7 @@ export async function createRenderer(
     pipelines,
     ...groupFrames(),
     bounce,
-    shadeViews: SHADES.map((_, baseArrayLayer) =>
+    shadeViews: [...SHADES.keys(), CLOSE_VIEW].map((baseArrayLayer) =>
       shades.createView({ dimension: '2d', baseArrayLayer, arrayLayerCount: 1 })
     ),
     shadeGroup: device.createBindGroup({
@@ -412,8 +412,7 @@ export function drawFrame(renderer: RendererContext, world: World) {
     pass.drawIndexed(buffers.child.count);
   };
 
-  for (const i of picture ? dueShades : []) {
-    const { pipelines, scenery } = picture!;
+  const beginShade = (i: number) => {
     const shade = encoder.beginRenderPass({
       label: `Shade ${i}`,
       colorAttachments: [],
@@ -424,16 +423,26 @@ export function drawFrame(renderer: RendererContext, world: World) {
         depthStoreOp: 'store',
       },
     });
-    const at = SUN_VIEWS + i * 16;
     shade.setBindGroup(0, frameGroup);
-    // Their own shadow is never far from them
-    if (!i) drawChild(shade, pipelines.shades[i]!.child);
+    return shade;
+  };
+  for (const i of picture ? dueShades : []) {
+    const { pipelines, scenery } = picture!;
+    const shade = beginShade(i);
+    const at = SUN_VIEWS + i * 16;
     const sight = createSight(frameData.subarray(at, at + 16));
     drawScenery(shade, pipelines, scenery, sight, frameData.subarray(CHILD, CHILD + 3), {
       shade: i,
       sparse: quality.sparse,
       coarse: quality.coarse,
     });
+    shade.end();
+  }
+
+  // They are never still, and there is little of them to draw
+  if (picture && isLit) {
+    const shade = beginShade(CLOSE_VIEW);
+    drawChild(shade, picture.pipelines.childShade);
     shade.end();
   }
 

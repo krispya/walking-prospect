@@ -17,6 +17,14 @@ export const SHADES = [
   { across: 112, along: 98 },
 ] as const;
 
+/**
+ * One more, with nothing in it but the child. Seen from the sun, all of their shadow is right behind them, so a
+ * map no larger than they are holds the whole of it, and each of its pixels is under two millimetres.
+ */
+export const CLOSE = { across: 0.8, along: 0.8 };
+/** Which of the sun's views that is. */
+export const CLOSE_VIEW = SHADES.length;
+
 /** Half of how deep a shadow map is along the light, in metres. */
 const DEPTH = 150;
 

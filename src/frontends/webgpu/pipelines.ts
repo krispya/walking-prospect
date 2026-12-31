@@ -5,7 +5,7 @@ import { LEAF_LAYOUT, LIMB_LAYOUT, TILE_LAYOUT } from './meshes/plants.ts';
 import type { Quality } from './quality.ts';
 import type { Shaders } from './shaders/index.ts';
 import { STROKE_LAYOUT } from './strokes.ts';
-import { SHADES } from './sun.ts';
+import { CLOSE_VIEW, SHADES } from './sun.ts';
 import { SOIL_FORMAT } from './soil.ts';
 import { DROP_LAYOUT, SHEET_LAYOUT } from './water/flow.ts';
 
@@ -33,7 +33,7 @@ export const BURST_SIDE = 92;
 /** Whatever has the same shape in the picture and in the sun's shadow maps. */
 export const SOLIDS = ['child', 'land', 'leaf', 'mass', 'limb'] as const;
 export type Solid = (typeof SOLIDS)[number];
-/** All of them but the child, who is on the paper first. */
+/** All of them but the child, who is on the paper first, and has a shadow map to themselves. */
 const STANDING = SOLIDS.filter((name) => name !== 'child');
 
 /** What paints each of them, where it is not one of its own. */
@@ -322,6 +322,7 @@ export function createPipelines(
     const [
       solids,
       shades,
+      childShade,
       grass,
       twig,
       leafDab,
@@ -351,7 +352,10 @@ export function createPipelines(
           })
         )
       ),
-      Promise.all(SHADES.map((_, view) => Promise.all(SOLIDS.map((name) => drawShade(name, view))))),
+      Promise.all(
+        SHADES.map((_, view) => Promise.all(STANDING.map((name) => drawShade(name, view))))
+      ),
+      drawShade('child', CLOSE_VIEW),
       Promise.all(
         lawns.map(({ isCards, cell, inner, full, fades, reach, thins = 1e6 }) =>
           drawScene(isCards ? 'swath' : 'grass', [TILE_LAYOUT], {
@@ -492,7 +496,8 @@ export function createPipelines(
     ]);
     return {
       solids: byName(STANDING, solids),
-      shades: shades.map((list) => byName(SOLIDS, list)),
+      shades: shades.map((list) => byName(STANDING, list)),
+      childShade,
       grass,
       twig,
       dabs: { leaf: leafDab, mass: massDab },

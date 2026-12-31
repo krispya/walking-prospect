@@ -9,7 +9,7 @@ import { IsPlayer, Stature } from '../../player/traits.ts';
 import { Transform } from '../../spatial/traits.ts';
 import { Time } from '../../time/traits.ts';
 import { Sunshine } from '../../weather/traits.ts';
-import { aimSun, SHADES, TO_SUN } from './sun.ts';
+import { aimSun, CLOSE, CLOSE_VIEW, SHADES, TO_SUN } from './sun.ts';
 
 // Where each field of Frame in common.wgsl begins, in floats.
 const DRAWN = 0;
@@ -26,7 +26,7 @@ const PAINTING = 80;
 export const SUN = 84;
 const DETAIL = 88;
 export const SUN_VIEWS = 92;
-const RAINED_BALLS = SUN_VIEWS + SHADES.length * 16;
+const RAINED_BALLS = SUN_VIEWS + (CLOSE_VIEW + 1) * 16;
 
 /** Balls that stand for the child where the rain hits. The first is the hood. */
 const BALLS: { part: Part; at: Vec3; radius: number }[] = [
@@ -102,7 +102,8 @@ export function writeFrame(frame: Float32Array, world: World, size: FrameSize) {
   frame.set([size.renderWidth, size.renderHeight, view.near, view.far], VIEWPORT);
   frame.set([size.width, size.height, jitter.x, jitter.y], DISPLAY);
   const { position } = player.get(Transform)!;
-  frame.set([...position, BODY_HEIGHT * player.get(Stature)!.scale], CHILD);
+  const tall = BODY_HEIGHT * player.get(Stature)!.scale;
+  frame.set([...position, tall], CHILD);
   frame.set([lines, color, child, walked], PAINTING);
   frame.set([...TO_SUN, WIND], SUN);
   frame.set([size.coarse, Math.min(size.sparse, 1e9), world.get(Sunshine)!.out], DETAIL);
@@ -110,6 +111,8 @@ export function writeFrame(frame: Float32Array, world: World, size: FrameSize) {
     if (!size.isShadeDue(i, cut)) continue;
     aimSun(frame.subarray(SUN_VIEWS + i * 16), position, shade, size.shadeSize);
   }
+  const waist: Vec3 = [position[0], position[1] + tall / 2, position[2]];
+  aimSun(frame.subarray(SUN_VIEWS + CLOSE_VIEW * 16), waist, CLOSE, size.shadeSize);
   for (const [part, unbind] of UNBIND.entries()) {
     const start = part * 16;
     for (let k = 0; k < 16; k++) _part[k] = matrices[start + k]!;
